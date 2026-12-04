@@ -24,6 +24,10 @@ type Book = {
 
 const KeywordContext = createContext<Book | null>(null);
 
+export function useKeywords(): Keyword[] {
+  return useContext(KeywordContext)?.keywords ?? [];
+}
+
 export function KeywordBook({ children }: { children: ReactNode }) {
   const [keywords, setKeywords] = useState<Keyword[]>([]);
 
@@ -65,6 +69,7 @@ export function KeywordBook({ children }: { children: ReactNode }) {
 export function KeywordArea({
   value,
   className,
+  onChange,
   onMouseUp,
   onKeyUp,
   onScroll,
@@ -72,8 +77,25 @@ export function KeywordArea({
 }: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value"> & { value: string }) {
   const book = useContext(KeywordContext);
   const mirror = useRef<HTMLDivElement>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
   const [popup, setPopup] = useState<Popup | null>(null);
   const keywords = book?.keywords.map((keyword) => keyword.text) ?? [];
+
+  useEffect(() => {
+    const el = area.current;
+    const overlay = mirror.current;
+    if (!el || !overlay) return;
+    const sync = () => {
+      const gutter = Math.max(0, el.offsetWidth - el.clientWidth - el.clientLeft * 2);
+      overlay.style.right = `${gutter}px`;
+      overlay.scrollTop = el.scrollTop;
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(sync);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [value]);
 
   function showSelection(target: HTMLTextAreaElement, point?: { x: number; y: number }) {
     const selected = keywordFromSelection(target.value.slice(target.selectionStart, target.selectionEnd));
@@ -94,14 +116,19 @@ export function KeywordArea({
       <div
         ref={mirror}
         aria-hidden
-        className="pointer-events-none absolute inset-0 overflow-hidden rounded-lg border border-transparent px-2.5 py-2 text-base break-words whitespace-pre-wrap md:text-sm"
+        className="pointer-events-none absolute inset-y-0 left-0 right-0 overflow-hidden rounded-lg border border-transparent px-2.5 py-2 font-sans text-base leading-6 break-words whitespace-pre-wrap md:text-sm"
       >
         <MarkedText text={value ?? ""} keywords={keywords} />
         {String(value ?? "").endsWith("\n") ? "\u200b" : null}
       </div>
       <Textarea
         {...props}
+        ref={area}
         value={value}
+        onChange={(event) => {
+          if (popup) setPopup(null);
+          onChange?.(event);
+        }}
         onMouseUp={(event) => {
           showSelection(event.currentTarget, { x: event.clientX, y: event.clientY });
           onMouseUp?.(event);
@@ -112,9 +139,13 @@ export function KeywordArea({
         }}
         onScroll={(event) => {
           if (mirror.current) mirror.current.scrollTop = event.currentTarget.scrollTop;
+          if (popup) setPopup(null);
           onScroll?.(event);
         }}
-        className={cn("relative z-10 bg-transparent text-transparent caret-foreground", className)}
+        className={cn(
+          "relative z-10 bg-transparent font-sans leading-6 text-transparent caret-foreground selection:bg-primary/20 selection:text-transparent",
+          className,
+        )}
       />
       {popup && book ? (
         <KeywordPopup
@@ -191,13 +222,24 @@ function KeywordPopup({
   const top = Math.min(popup.y + 8, Math.max(8, window.innerHeight - 48));
 
   useEffect(() => {
-    function close(event: PointerEvent) {
+    function closeOnPointer(event: PointerEvent) {
       const target = event.target;
       if (target instanceof Element && target.closest("[data-keyword-popup]")) return;
       onClose();
     }
-    window.addEventListener("pointerdown", close);
-    return () => window.removeEventListener("pointerdown", close);
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("pointerdown", closeOnPointer);
+    window.addEventListener("keydown", closeOnEscape);
+    window.addEventListener("scroll", onClose, true);
+    window.addEventListener("resize", onClose);
+    return () => {
+      window.removeEventListener("pointerdown", closeOnPointer);
+      window.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("scroll", onClose, true);
+      window.removeEventListener("resize", onClose);
+    };
   }, [onClose]);
 
   return (

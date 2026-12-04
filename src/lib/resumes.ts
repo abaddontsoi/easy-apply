@@ -153,7 +153,18 @@ async function writeRow(
     .insert({ user_id: session.userId, ...next })
     .select("user_id")
     .maybeSingle();
-  if (inserted.error) return missingOrFailed(inserted.error.code === "42P01" || inserted.error.code === "PGRST205");
+  if (inserted.error) {
+    if (inserted.error.code === "23505") {
+      const raced = await session.data
+        .from("resumes")
+        .update(next)
+        .eq("user_id", session.userId)
+        .select("user_id")
+        .maybeSingle();
+      if (!raced.error && raced.data) return toView(toStored(next));
+    }
+    return missingOrFailed(inserted.error.code === "42P01" || inserted.error.code === "PGRST205");
+  }
   return toView(toStored(next));
 }
 

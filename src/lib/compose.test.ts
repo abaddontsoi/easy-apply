@@ -54,6 +54,39 @@ describe("composeStructured", () => {
     assert.match(draft.email, /敬啟者/);
     assert.equal(draft.letter, "");
   });
+
+  it("matches Traditional Chinese résumé facts and detects unsupported Chinese requirements", () => {
+    const draft = composeStructured(
+      input({
+        language: "zh-Hant",
+        format: "letter",
+        resume: "陳小美\n香港\nchloe@example.com\n\n工作經歷\n- 負責每季產品發布日曆與跨部門專案管理，協調客服與工程團隊交接\n- 建立新進同事培訓清單，縮短上手時間至十一天",
+        jobDescription: "營運經理\n- 熟悉跨部門專案管理與產品發布排程\n- 具備三年以上雲端容器叢集維運經驗",
+      }),
+    );
+    assert.match(draft.letter, /產品發布日曆/);
+    assert.match(draft.letter, /陳小美/);
+    assert.doesNotMatch(draft.letter, /容器叢集/);
+    assert.ok(draft.omissions.some((line) => /容器叢集/.test(line)));
+  });
+
+  it("parses Hong Kong comma/pipe names without mistaking locations or titles for names", () => {
+    const commaName = composeStructured(
+      input({
+        resume: "Chan Siu Mei, Chloe | Hong Kong\nOperations Manager\n- Ran the quarterly launch calendar for 1,200 teams.",
+      }),
+    );
+    assert.match(commaName.letter, /Chan Siu Mei, Chloe/);
+    assert.doesNotMatch(commaName.letter, /Sincerely,\nHong Kong/);
+
+    const unnamed = composeStructured(
+      input({
+        resume: "Hong Kong\nOperations Manager\n- Ran the quarterly launch calendar for 1,200 teams.",
+      }),
+    );
+    assert.doesNotMatch(unnamed.letter, /Sincerely,\nHong Kong/);
+    assert.doesNotMatch(unnamed.letter, /Sincerely,\nOperations Manager/);
+  });
 });
 
 describe("parseDraftInput", () => {

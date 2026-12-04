@@ -1,18 +1,60 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { useEffect, useState } from "react";
+import { Input } from "@/components/ui/input";
+import { normalizeKeyword } from "@/lib/keywords";
+import { useEffect, useState, type FormEvent } from "react";
 
 type Keyword = { text: string; hits: number };
 
 export function KeywordStats() {
   const [keywords, setKeywords] = useState<Keyword[] | null>(null);
+  const [draft, setDraft] = useState("");
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState("");
 
   useEffect(() => {
     void load(setKeywords, setError);
   }, []);
+
+  async function add(event: FormEvent) {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text || adding) return;
+    setAdding(true);
+    setError("");
+    try {
+      const response = await fetch("/api/keywords", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        setError(readError(body) ?? "這次沒有存成關鍵字。");
+        return;
+      }
+      const created = readKeyword(body);
+      if (!created) {
+        setError("這次沒有存成關鍵字。");
+        return;
+      }
+      setKeywords((current) => {
+        const list = current ?? [];
+        const normalized = normalizeKeyword(created.text);
+        if (list.some((item) => normalizeKeyword(item.text) === normalized)) return list;
+        return [...list, created].sort(
+          (left, right) => right.hits - left.hits || left.text.localeCompare(right.text, "zh-Hant"),
+        );
+      });
+      setDraft("");
+    } catch {
+      setError("這次沒有存成關鍵字。");
+    } finally {
+      setAdding(false);
+    }
+  }
 
   async function remove(text: string) {
     setPending(text);
@@ -36,15 +78,36 @@ export function KeywordStats() {
     }
   }
 
+  const totalHits = (keywords ?? []).reduce((sum, item) => sum + item.hits, 0);
+
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-4">
+      <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center" onSubmit={(event) => void add(event)}>
+        <Input
+          value={draft}
+          maxLength={80}
+          aria-label="新增關鍵字"
+          placeholder="輸入關鍵字，例如 TypeScript、SQL、專案管理"
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <Button type="submit" variant="outline" disabled={adding || !draft.trim()}>
+          {adding ? "加入中" : "加入關鍵字"}
+        </Button>
+      </form>
       {error ? (
         <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
         </p>
       ) : null}
+      {keywords && keywords.length > 0 ? (
+        <p className="text-xs text-muted-foreground">
+          已記錄 {keywords.length.toLocaleString("zh-Hant")} 個關鍵字 · 累計投遞命中 {totalHits.toLocaleString("zh-Hant")} 次
+        </p>
+      ) : null}
       {keywords?.length === 0 ? (
-        <p className="text-sm leading-6 text-muted-foreground">在履歷或職缺說明選取文字，再按加入關鍵字。</p>
+        <p className="text-sm leading-6 text-muted-foreground">
+          在上方輸入，或在履歷與職缺說明選取文字後按加入關鍵字。每次撰寫新信件時會自動統計命中次數。
+        </p>
       ) : null}
       <ul className="grid gap-2">
         {(keywords ?? []).map((keyword) => (
@@ -101,6 +164,11 @@ function readKeywords(value: unknown): Keyword[] {
       return { text, hits: typeof hits === "number" ? hits : 0 };
     })
     .filter((item): item is Keyword => item !== null);
+}
+
+function readKeyword(value: unknown): Keyword | null {
+  if (!value || typeof value !== "object") return null;
+  return readKeywords({ keywords: [(value as { keyword?: unknown }).keyword] })[0] ?? null;
 }
 
 function readError(value: unknown): string | null {

@@ -1,10 +1,10 @@
 # 函箋
 
-A writing desk for cover letters and application emails. A résumé and a target job description become a letter, an email, or both. The prose uses only facts from the résumé. Requirements the résumé does not support are listed beside the draft.
+A writing desk for cover letters and application emails. A résumé and a target job description become a letter, an email, or both. The prose uses only facts from the résumé and never invents unsupported requirements.
 
 The interface is Traditional Chinese. The letter can be English or Traditional Chinese. Grok (`grok-4.7` on the xAI API) or Gemini (`gemini-3.5-flash-lite`) writes the prose. With neither key set, the app still saves a structured draft built from the résumé and labels it as such. The model call, the empty-reply retry, and a revise-by-instruction pass are specified in [docs/email-generation.md](docs/email-generation.md).
 
-Accounts, résumés, job descriptions, and letters live in Supabase. Nothing is kept in the browser.
+Accounts, résumés, job descriptions, letters, and saved keywords live in Supabase. Keywords added from the stats page or selected in a résumé or job description are highlighted in the editor and counted across generated applications. Nothing permanent is kept in the browser.
 
 ## Supabase
 
@@ -35,7 +35,7 @@ A JobsDB link is read from the public job page. Only `https://hk.jobsdb.com/job/
 
 If `SUPABASE_URL` or `SUPABASE_PUBLISHABLE_KEY` is empty, the server also reads `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. A value wrapped in one pair of quotes is accepted. The setup screen names the variable that is missing or rejected, and it never prints the value. A publishable key must start with `sb_publishable_`. A secret key must start with `sb_secret_`. The URL must be `https`, except `http://localhost` and `http://127.0.0.1`.
 
-Use a `dev` environment for local work and a `prod` environment for Railway. Keep the key schema as `{{secretKey}}` so the names are not prefixed.
+Use a `staging` environment for local work and a `prod` environment for Railway. Keep the key schema as `{{secretKey}}` so the names are not prefixed.
 
 ## Railway
 
@@ -60,7 +60,7 @@ infisical init
 npm run dev:infisical
 ```
 
-`infisical init` writes `.infisical.json` with the project id only. Commit that file. `npm run dev:infisical` runs `infisical secrets-manager run --env=dev -- npm run dev` and injects the `dev` secrets. The dev server listens on port 4747. `npm test` runs the unit and integration suites. `npm run lint` runs ESLint.
+`infisical init` writes `.infisical.yaml` with the project id only. Commit that file. `npm run dev:infisical` runs `infisical secrets-manager run --env=staging -- npm run dev` and injects the `staging` secrets. The dev server listens on port 4747. `npm test` runs the unit and integration suites. `npm run lint` runs ESLint.
 
 ## Testing
 

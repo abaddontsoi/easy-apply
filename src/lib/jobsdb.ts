@@ -45,12 +45,13 @@ export function parseJobsdbLink(
 export function extractJobsdbJob(html: string, pageUrl: string): JobsdbJob | null {
   const parsed = parseJobsdbLink(pageUrl);
   if (!parsed.ok) return null;
-  const title = oneLine(elementText(html, "job-detail-title"));
-  const description = htmlToText(elementInner(html, "jobAdDetails"));
+  const ld = extractLdJob(html);
+  const title = oneLine(elementText(html, "job-detail-title")) || ld?.title || "";
+  const description = htmlToText(elementInner(html, "jobAdDetails")) || ld?.description || "";
   if (!title || description.length < 40) return null;
-  const company = oneLine(elementText(html, "advertiser-name"));
-  const location = oneLine(elementText(html, "job-detail-location"));
-  const workType = oneLine(elementText(html, "job-detail-work-type"));
+  const company = oneLine(elementText(html, "advertiser-name")) || ld?.company || "";
+  const location = oneLine(elementText(html, "job-detail-location")) || ld?.location || "";
+  const workType = oneLine(elementText(html, "job-detail-work-type")) || ld?.workType || "";
   const job = {
     id: parsed.id,
     title: title.slice(0, 180),
@@ -81,8 +82,8 @@ function elementText(html: string, name: string): string {
 }
 
 function elementInner(html: string, name: string): string {
-  const marker = `data-automation="${name}"`;
-  const at = html.indexOf(marker);
+  const doubleQuoted = html.indexOf(`data-automation="${name}"`);
+  const at = doubleQuoted >= 0 ? doubleQuoted : html.indexOf(`data-automation='${name}'`);
   if (at < 0) return "";
   const open = html.lastIndexOf("<", at);
   if (open < 0) return "";
@@ -144,4 +145,61 @@ function decodeEntities(value: string): string {
 function fromCode(code: number): string {
   if (!Number.isInteger(code) || code <= 0 || code > 0x10ffff) return "";
   return String.fromCodePoint(code);
+}
+
+function extractLdJob(html: string): {
+  title: string;
+  company: string;
+  location: string;
+  workType: string;
+  description: string;
+} | null {
+  const scripts = html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi);
+  for (const match of scripts) {
+    const raw = match[1]?.trim();
+    if (!raw) continue;
+    try {
+      const node = findJobPosting(JSON.parse(raw) as unknown);
+      if (!node) continue;
+      const org = asRecord(node.hiringOrganization);
+      const loc = Array.isArray(node.jobLocation) ? asRecord(node.jobLocation[0]) : asRecord(node.jobLocation);
+      const addr = asRecord(loc?.address);
+      const emp = Array.isArray(node.employmentType) ? node.employmentType.join(", ") : node.employmentType;
+      return {
+        title: oneLine(typeof node.title === "string" ? decodeEntities(node.title) : ""),
+        company: oneLine(typeof org?.name === "string" ? decodeEntities(org.name) : ""),
+        location: oneLine(
+          typeof addr?.addressLocality === "string"
+            ? addr.addressLocality
+            : typeof addr?.addressRegion === "string"
+              ? addr.addressRegion
+              : "",
+        ),
+        workType: oneLine(typeof emp === "string" ? emp : ""),
+        description: typeof node.description === "string" ? htmlToText(node.description) : "",
+      };
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+function findJobPosting(value: unknown): Record<string, unknown> | null {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findJobPosting(item);
+      if (found) return found;
+    }
+    return null;
+  }
+  const record = asRecord(value);
+  if (!record) return null;
+  if (record["@type"] === "JobPosting") return record;
+  if (Array.isArray(record["@graph"])) return findJobPosting(record["@graph"]);
+  return null;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }

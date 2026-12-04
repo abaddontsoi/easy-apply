@@ -168,8 +168,12 @@ function appears(lower: string, needle: string): boolean {
 function bounded(source: string, start: number, needle: string): boolean {
   const first = needle[0] ?? "";
   const last = needle[needle.length - 1] ?? "";
-  if (isLatinWordChar(first) && isLatinWordChar(source[start - 1] ?? "")) return false;
-  if (isLatinWordChar(last) && isLatinWordChar(source[start + needle.length] ?? "")) return false;
+  const before = source[start - 1] ?? "";
+  const after = source[start + needle.length] ?? "";
+  if (isLatinWordChar(first) && isLatinWordChar(before)) return false;
+  if (isLatinWordChar(last) && isLatinWordChar(after)) return false;
+  if (last === "c" && (after === "+" || after === "#")) return false;
+  if (first === "." && isLatinWordChar(before)) return false;
   return true;
 }
 

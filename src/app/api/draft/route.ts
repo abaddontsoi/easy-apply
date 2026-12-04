@@ -65,7 +65,7 @@ export async function POST(request: Request) {
   }
 
   const saved = await saveLetter(session, letterId.id, parsed.value, draft);
-  if (!(saved instanceof Response)) {
+  if (!(saved instanceof Response) && !revision.revision) {
     await recordKeywordHits(session, [
       parsed.value.resume,
       parsed.value.jobDescription,

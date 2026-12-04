@@ -98,7 +98,14 @@ function fetchWithCurl(url: string): Promise<string> {
     child.stderr.on("data", (chunk: Buffer) => {
       stderr.push(chunk);
     });
-    child.on("error", () => fail(new JobsError("unavailable")));
+    child.on("error", (err: NodeJS.ErrnoException) => {
+      if (err.code === "ENOENT" && !settled) {
+        settled = true;
+        fetchWithRuntime(url).then(resolve, reject);
+        return;
+      }
+      fail(new JobsError("unavailable"));
+    });
     child.on("close", (code) => {
       if (settled) return;
       settled = true;
@@ -132,6 +139,18 @@ function fetchWithCurl(url: string): Promise<string> {
       resolve(body.slice(0, PAGE_LIMIT));
     });
   });
+}
+
+function fetchWithRuntime(url: string): Promise<string> {
+  return fetch(url, {
+    method: "GET",
+    redirect: "follow",
+    signal: AbortSignal.timeout(15_000),
+    headers: {
+      "user-agent": USER_AGENT,
+      accept: "text/html,application/xhtml+xml",
+    },
+  }).then((response) => readResponse(response, url));
 }
 
 function isJobsdbJob(url: string): boolean {
