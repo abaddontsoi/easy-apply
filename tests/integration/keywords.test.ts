@@ -37,6 +37,12 @@ describe("keyword records", { concurrency: 1 }, () => {
     assert.equal(written.status, 200);
     assert.equal(desk.keywords[0]?.hits, 1);
 
+    const revised = await draft(
+      jsonRequest("http://127.0.0.1/api/draft", letterBody({ instruction: "把開頭寫短" })),
+    );
+    assert.equal(revised.status, 200);
+    assert.equal(desk.keywords[0]?.hits, 1);
+
     const listed = await GET();
     assert.equal(listed.status, 200);
     const body = await readPayload(listed);

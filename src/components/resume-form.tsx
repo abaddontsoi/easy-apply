@@ -22,6 +22,7 @@ export function ResumeForm({ initial, warning = "" }: { initial: ResumeInitial |
   const [note, setNote] = useState(warning || initialNote(initial));
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const dirty = text !== savedText;
 
@@ -69,6 +70,7 @@ export function ResumeForm({ initial, warning = "" }: { initial: ResumeInitial |
   }
 
   async function clearResume() {
+    if ((savedText || filename) && !window.confirm("確定要從 Supabase 清除履歷與原檔？")) return;
     setText("");
     setSavedText("");
     setFilename("");
@@ -144,11 +146,28 @@ export function ResumeForm({ initial, warning = "" }: { initial: ResumeInitial |
 
   return (
     <KeywordBook>
-    <section className="grid gap-4 rounded-xl bg-card p-5 ring-1 ring-foreground/10">
+    <section
+      onDragOver={(event) => {
+        event.preventDefault();
+        if (!dragging) setDragging(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        setDragging(false);
+        void onFile(event.dataTransfer.files?.[0]);
+      }}
+      className={cn(
+        "grid gap-4 rounded-xl bg-card p-5 ring-1 ring-foreground/10 transition-colors",
+        dragging && "bg-primary/5 ring-2 ring-primary/50",
+      )}
+    >
       <div>
         <h2 className="font-serif text-2xl">履歷</h2>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          履歷存在 Supabase。撰寫頁使用這裡儲存的文字。上傳會保存原檔和解析文字。
+          履歷存在 Supabase。撰寫頁使用這裡儲存的文字。可拖放或上傳 PDF、Word、純文字，保存原檔和解析文字。
         </p>
       </div>
       <div className="grid gap-1.5">

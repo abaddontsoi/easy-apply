@@ -36,4 +36,19 @@ describe("keyword marks", () => {
     ]);
     assert.deepEqual(matched.map((keyword) => keyword.text), ["Kubernetes"]);
   });
+
+  it("distinguishes C from C++/C# and .NET from domain suffixes", () => {
+    const matched = matchingKeywords("Experience with C++, C#, and example.net APIs.", [
+      { text: "C", hits: 0 },
+      { text: "C++", hits: 0 },
+      { text: "C#", hits: 0 },
+      { text: ".NET", hits: 0 },
+    ]);
+    assert.deepEqual(
+      matched.map((keyword) => keyword.text),
+      ["C++", "C#"],
+    );
+    const dotNet = matchingKeywords("Built services on .NET 8.", [{ text: ".NET", hits: 0 }]);
+    assert.deepEqual(dotNet.map((keyword) => keyword.text), [".NET"]);
+  });
 });

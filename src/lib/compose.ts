@@ -9,6 +9,7 @@ const STOP = new Set(
 const HAN_STOP = new Set([
   "我們",
   "他們",
+  "你們",
   "以及",
   "需要",
   "能夠",
@@ -27,7 +28,20 @@ const HAN_STOP = new Set([
   "工作",
   "職位",
   "公司",
+  "團隊",
+  "協助",
+  "參與",
+  "進行",
+  "良好",
+  "優先",
 ]);
+
+const HAN_SPLIT = /[的了在與及和或對把被從向於為並等之其這那有是能會可要將已上下裏裡中內外]/gu;
+
+const NON_NAME =
+  /\b(hong kong|kowloon|new territories|macau|singapore|taipei|london|remote|resume|curriculum|cv|summary|profile|experience|education|skills|projects|engineer|manager|developer|designer|analyst|director|lead|specialist|coordinator|consultant|intern|officer|assistant|architect)\b/i;
+
+const HAN_NON_NAME = /^(香港|九龍|新界|澳門|台北|台灣|履歷|個人履歷|求職履歷|簡介|工作經歷|學歷|技能)/;
 
 const VERB =
   /^(led|managed|ran|built|cut|kept|coordinated|designed|shipped|owned|reduced|launched|wrote|created|supported|partnered|introduced|improved|delivered|established|trained|hired|analyzed|analysed|drove|grew|defined|scoped|planned|hosted|edited|reviewed|negotiated|migrated|automated|documented|measured|tracked|reported|presented|mentored|onboarded|implemented|deployed|maintained|researched|conducted|facilitated|organized|organised|prepared|produced|published|handled|resolved|investigated)\b/i;
@@ -269,8 +283,24 @@ function distinctive(text: string): string[] {
   const latin = (text.toLowerCase().match(/[a-z][a-z0-9+.#-]{2,}/g) ?? []).filter(
     (token) => !STOP.has(token),
   );
-  const han = (text.match(/[\p{Script=Han}]{2,8}/gu) ?? []).filter((token) => !HAN_STOP.has(token));
-  return [...new Set([...latin, ...han])];
+  return [...new Set([...latin, ...hanTerms(text)])];
+}
+
+function hanTerms(text: string): string[] {
+  const terms: string[] = [];
+  for (const run of text.match(/[\p{Script=Han}]{2,}/gu) ?? []) {
+    for (const part of run.split(HAN_SPLIT)) {
+      if (part.length < 2) continue;
+      if (part.length <= 4 && !HAN_STOP.has(part)) terms.push(part);
+      if (part.length > 2) {
+        for (let i = 0; i <= part.length - 2; i += 1) {
+          const bigram = part.slice(i, i + 2);
+          if (!HAN_STOP.has(bigram)) terms.push(bigram);
+        }
+      }
+    }
+  }
+  return terms;
 }
 
 function overlap(text: string, needles: string[]): number {
@@ -289,10 +319,16 @@ function guessName(resume: string): string {
     .filter(Boolean)
     .slice(0, 6);
   for (const line of lines) {
-    if (line.includes("@") || /\d{3,}/.test(line) || line.length > 48) continue;
-    if (/^(resume|curriculum|cv|履歷|簡介)/i.test(line)) continue;
-    if (/^[\p{Script=Han}]{2,4}$/u.test(line)) return line;
-    if (/^[\p{L}][\p{L} .'-]{1,46}$/u.test(line) && line.split(/\s+/).length >= 2) return line;
+    const candidate = line.split(/\s*[|｜·]\s*/)[0]?.trim() ?? "";
+    if (!candidate || candidate.includes("@") || /\d{3,}/.test(candidate) || candidate.length > 48) continue;
+    if (NON_NAME.test(candidate) || HAN_NON_NAME.test(candidate)) continue;
+    if (/^[\p{Script=Han}]{2,4}$/u.test(candidate)) return candidate;
+    if (
+      /^[\p{L}][\p{L} ,.'-]{1,46}$/u.test(candidate) &&
+      candidate.split(/[\s,]+/).filter(Boolean).length >= 2
+    ) {
+      return candidate;
+    }
   }
   return "";
 }

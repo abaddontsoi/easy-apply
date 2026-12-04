@@ -3,7 +3,7 @@
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 export function AppShell({
   email,
@@ -18,6 +18,7 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [mobileListOpen, setMobileListOpen] = useState(false);
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -26,17 +27,38 @@ export function AppShell({
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden md:flex-row">
-      <aside className="flex max-h-[42vh] w-full shrink-0 flex-col overflow-hidden border-b border-border/80 md:max-h-none md:w-64 md:border-r md:border-b-0">
-        <div className="flex items-center gap-3 px-4 py-4">
-          <div
-            aria-hidden
-            className="grid size-10 shrink-0 place-items-center rounded-md bg-primary font-serif text-lg text-primary-foreground"
-          >
-            函
+      <aside className="flex w-full shrink-0 flex-col overflow-hidden border-b border-border/80 md:h-full md:w-64 md:border-r md:border-b-0">
+        <div className="flex items-center justify-between gap-3 px-4 py-3 md:py-4">
+          <div className="flex items-center gap-3">
+            <div
+              aria-hidden
+              className="grid size-9 shrink-0 place-items-center rounded-md bg-primary font-serif text-base text-primary-foreground md:size-10 md:text-lg"
+            >
+              函
+            </div>
+            <p className="font-serif text-xl leading-none tracking-tight md:text-2xl">函箋</p>
           </div>
-          <p className="font-serif text-2xl leading-none tracking-tight">函箋</p>
+          <div className="flex items-center gap-3 text-xs md:hidden">
+            {sidebar ? (
+              <button
+                type="button"
+                aria-expanded={mobileListOpen}
+                className="rounded-md border border-border px-2.5 py-1 text-foreground hover:bg-muted"
+                onClick={() => setMobileListOpen((open) => !open)}
+              >
+                {mobileListOpen ? "收起信件" : "已存信件"}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="text-muted-foreground underline-offset-4 hover:underline"
+              onClick={() => void logout()}
+            >
+              登出
+            </button>
+          </div>
         </div>
-        <nav aria-label="主要" className="grid gap-1 px-3">
+        <nav aria-label="主要" className="flex flex-wrap gap-1 px-3 pb-2 md:grid md:pb-0">
           <ShellLink href="/jobs" current={pathname === "/jobs"}>
             職缺連結
           </ShellLink>
@@ -50,8 +72,18 @@ export function AppShell({
             設定
           </ShellLink>
         </nav>
-        {sidebar ? <div className="mt-4 min-h-0 flex-1 overflow-y-auto px-3">{sidebar}</div> : null}
-        <div className="mt-auto shrink-0 border-t border-border/80 px-4 py-3 text-sm">
+        {note ? <p className="px-4 pb-2 text-xs text-destructive md:hidden">{note}</p> : null}
+        {sidebar ? (
+          <div
+            className={cn(
+              "min-h-0 flex-1 overflow-y-auto px-3",
+              mobileListOpen ? "mt-2 max-h-[36vh] border-t border-border/60 pt-2 md:mt-4 md:max-h-none md:border-t-0 md:pt-0" : "hidden md:mt-4 md:block",
+            )}
+          >
+            {sidebar}
+          </div>
+        ) : null}
+        <div className="mt-auto hidden shrink-0 border-t border-border/80 px-4 py-3 text-sm md:block">
           <p className="truncate font-medium">{email}</p>
           {note ? <p className="mt-1 text-xs text-destructive">{note}</p> : null}
           <button type="button" className="mt-1 text-muted-foreground underline-offset-4 hover:underline" onClick={() => void logout()}>

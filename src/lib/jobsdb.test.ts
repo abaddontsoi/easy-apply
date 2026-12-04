@@ -52,4 +52,22 @@ describe("extractJobsdbJob", () => {
   it("returns nothing when the posting has no description", () => {
     assert.equal(extractJobsdbJob("<h1 data-automation=\"job-detail-title\">Role</h1>", "https://hk.jobsdb.com/job/1"), null);
   });
+
+  it("falls back to JobPosting JSON-LD when data-automation nodes are absent", () => {
+    const ldHtml = `<script type="application/ld+json">${JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "JobPosting",
+      title: "Platform Engineer",
+      hiringOrganization: { "@type": "Organization", name: "Harbour Cloud" },
+      jobLocation: { "@type": "Place", address: { addressLocality: "Quarry Bay" } },
+      employmentType: "FULL_TIME",
+      description: "<p>Maintain Linux infrastructure and incident response runbooks across production clusters.</p>",
+    })}</script>`;
+    const job = extractJobsdbJob(ldHtml, "https://hk.jobsdb.com/job/88888888");
+    assert.ok(job);
+    assert.equal(job?.title, "Platform Engineer");
+    assert.equal(job?.company, "Harbour Cloud");
+    assert.equal(job?.location, "Quarry Bay");
+    assert.match(job?.text ?? "", /Maintain Linux infrastructure/);
+  });
 });

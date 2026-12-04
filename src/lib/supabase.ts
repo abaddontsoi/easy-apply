@@ -35,12 +35,17 @@ export type SupabaseAuthDouble = {
 
 type AuthClient = NonNullable<Awaited<ReturnType<typeof openAuthClient>>>;
 
+type E2eStore = {
+  letters: MemoryLetter[];
+  secrets: MemoryLetter[];
+  resumes: MemoryLetter[];
+  keywords: MemoryLetter[];
+};
+
+const e2eGlobal = globalThis as typeof globalThis & { __coverDeskE2e?: E2eStore };
+
 let authFactory: (() => Promise<SupabaseAuthDouble | null>) | null = null;
 let dataFactory: (() => SupabaseClient | null) | null = null;
-let e2eLetters: MemoryLetter[] | null = null;
-let e2eSecrets: MemoryLetter[] | null = null;
-let e2eResumes: MemoryLetter[] | null = null;
-let e2eKeywords: MemoryLetter[] | null = null;
 
 export function supabaseConfigured(): boolean {
   if (e2eDeskEnabled()) return true;
@@ -180,13 +185,15 @@ function e2eAuthClient(): SupabaseAuthDouble {
 }
 
 function e2eDataClient(): SupabaseClient {
-  e2eLetters ??= [];
-  e2eSecrets ??= [];
-  e2eResumes ??= [];
-  e2eKeywords ??= [];
-  return createMemoryDataClient(e2eLetters, {
-    secrets: e2eSecrets,
-    resumes: e2eResumes,
-    keywords: e2eKeywords,
+  const store = (e2eGlobal.__coverDeskE2e ??= {
+    letters: [],
+    secrets: [],
+    resumes: [],
+    keywords: [],
+  });
+  return createMemoryDataClient(store.letters, {
+    secrets: store.secrets,
+    resumes: store.resumes,
+    keywords: store.keywords,
   }) as unknown as SupabaseClient;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { AppShell } from "@/components/app-shell";
-import { KeywordArea, KeywordBook, KeywordText } from "@/components/keyword-book";
+import { KeywordArea, KeywordBook, KeywordText, useKeywords } from "@/components/keyword-book";
 import { clearSelectedJob, peekSelectedJob } from "@/lib/selected-job";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,10 +18,12 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import type { DraftMode, DraftOutput, Format, Language, Length, Provider, Tone } from "@/lib/draft";
+import { parseJobsdbLink } from "@/lib/jobsdb";
+import { matchingKeywords } from "@/lib/keywords";
 import type { ProviderStatus } from "@/lib/models";
 import { SAMPLE_COMPANY, SAMPLE_JOB, SAMPLE_ROLE } from "@/lib/sample";
 import { cn } from "@/lib/utils";
-import { Copy, Download, PenLine, Trash2 } from "lucide-react";
+import { Copy, Download, Link2, PenLine, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -93,6 +95,8 @@ export function Desk({
 }) {
   const router = useRouter();
   const [resume, setResume] = useState("");
+  const [accountResume, setAccountResume] = useState("");
+  const [resumeExpanded, setResumeExpanded] = useState(false);
   const [jobDescription, setJobDescription] = useState("");
   const [company, setCompany] = useState("");
   const [role, setRole] = useState("");
@@ -105,10 +109,14 @@ export function Desk({
   const [writtenWith, setWrittenWith] = useState<Provider>("grok");
   const [letterId, setLetterId] = useState<string | null>(null);
   const [letters, setLetters] = useState<Summary[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
   const [listError, setListError] = useState("");
   const [storedFile, setStoredFile] = useState("");
   const [loading, setLoading] = useState(false);
+  const [readingJob, setReadingJob] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+  const [savedSig, setSavedSig] = useState("");
   const [error, setError] = useState("");
   const [result, setResult] = useState<DraftOutput | null>(null);
   const [letter, setLetter] = useState("");
@@ -117,7 +125,32 @@ export function Desk({
   const [instruction, setInstruction] = useState("");
   const [pane, setPane] = useState<Pane>("letter");
   const [copied, setCopied] = useState(false);
+  const [copiedSubject, setCopiedSubject] = useState(false);
+  const letterIdRef = useRef<string | null>(null);
+  const hasDraftRef = useRef(false);
+  const saveActionRef = useRef<() => void>(() => undefined);
   const resultRef = useRef<HTMLElement>(null);
+
+  letterIdRef.current = letterId;
+  hasDraftRef.current = Boolean(result || letterId);
+
+  const currentSig = JSON.stringify([
+    resume,
+    jobDescription,
+    company,
+    role,
+    hiringManager,
+    tone,
+    length,
+    language,
+    format,
+    provider,
+    subject,
+    letter,
+    emailBody,
+  ]);
+  const dirty = Boolean(savedSig) && (Boolean(letterId) || Boolean(result)) && currentSig !== savedSig;
+  const jobsdbDetected = parseJobsdbLink(jobDescription);
 
   const providerItems: Record<Provider, string> = {
     grok: providers.grok ? "Grok" : "Grok（未連接）",
@@ -136,7 +169,8 @@ export function Desk({
       if (cancel || !response.ok || !body || typeof body !== "object") return;
       const stored = (body as { resume?: unknown }).resume;
       if (!isResumeView(stored)) return;
-      setResume(stored.text);
+      setAccountResume(stored.text);
+      if (!letterIdRef.current) setResume(stored.text);
       setStoredFile(stored.hasFile ? stored.filename : "");
     })();
     return () => {
@@ -165,6 +199,22 @@ export function Desk({
     if (!result) return;
     resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [result]);
+
+  saveActionRef.current = () => {
+    if ((result || letterId) && !saving && !loading) void saveCurrent();
+  };
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+        if (!hasDraftRef.current) return;
+        event.preventDefault();
+        saveActionRef.current();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   function payload() {
     return {
@@ -224,12 +274,31 @@ export function Desk({
         return false;
       }
       setResult(payloadBody);
-      if (payloadBody.provider === "grok" || payloadBody.provider === "gemini") setWrittenWith(payloadBody.provider);
+      const nextProvider =
+        payloadBody.provider === "grok" || payloadBody.provider === "gemini" ? payloadBody.provider : provider;
+      setWrittenWith(nextProvider);
       setLetter(payloadBody.letter);
       setEmailBody(payloadBody.email);
       setSubject(payloadBody.subject);
       setPane(payloadBody.letter ? "letter" : "email");
       if (payloadBody.id) setLetterId(payloadBody.id);
+      setSavedSig(
+        JSON.stringify([
+          String(body.resume ?? resume),
+          String(body.jobDescription ?? jobDescription),
+          String(body.company ?? company),
+          String(body.role ?? role),
+          String(body.hiringManager ?? hiringManager),
+          body.tone ?? tone,
+          body.length ?? length,
+          body.language ?? language,
+          body.format ?? format,
+          body.provider ?? provider,
+          payloadBody.subject,
+          payloadBody.letter,
+          payloadBody.email,
+        ]),
+      );
       if (payloadBody.saveError) setError(payloadBody.saveError);
       await loadList(setLetters, setListError);
       return true;
@@ -257,6 +326,9 @@ export function Desk({
       }
       const id = body && typeof body === "object" ? (body as { id?: unknown }).id : null;
       if (typeof id === "string") setLetterId(id);
+      setSavedSig(currentSig);
+      setSavedNotice(true);
+      window.setTimeout(() => setSavedNotice(false), 2500);
       await loadList(setLetters, setListError);
     } catch {
       setError("沒有存進 Supabase。");
@@ -265,7 +337,34 @@ export function Desk({
     }
   }
 
+  async function readInlineJobsdb(url: string) {
+    setError("");
+    setReadingJob(true);
+    try {
+      const response = await fetch("/api/jobs", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      const job =
+        body && typeof body === "object" ? (body as { job?: { company?: unknown; role?: unknown; text?: unknown } }).job : null;
+      if (!response.ok || !job || typeof job.text !== "string" || !job.text.trim()) {
+        setError(readError(body) ?? "JobsDB 這次沒有完成。請稍後再試。");
+        return;
+      }
+      setJobDescription(job.text);
+      if (typeof job.company === "string" && job.company) setCompany(job.company.slice(0, 120));
+      if (typeof job.role === "string" && job.role) setRole(job.role.slice(0, 120));
+    } catch {
+      setError("JobsDB 這次沒有完成。請稍後再試。");
+    } finally {
+      setReadingJob(false);
+    }
+  }
+
   async function openLetter(id: string) {
+    if (dirty && !window.confirm("這封信還有未儲存的修改，確定要切換？")) return;
     setError("");
     const response = await fetch(`/api/letters/${id}`);
     const body: unknown = await response.json().catch(() => null);
@@ -278,7 +377,9 @@ export function Desk({
       setError("這封信的資料不完整。");
       return;
     }
+    const nextResume = stored.resume || accountResume;
     setLetterId(stored.id);
+    setResume(nextResume);
     setJobDescription(stored.jobDescription);
     setCompany(stored.company);
     setRole(stored.role);
@@ -293,6 +394,23 @@ export function Desk({
     setLetter(stored.letter);
     setEmailBody(stored.email);
     setInstruction("");
+    setSavedSig(
+      JSON.stringify([
+        nextResume,
+        stored.jobDescription,
+        stored.company,
+        stored.role,
+        stored.hiringManager,
+        stored.tone,
+        stored.length,
+        stored.language,
+        stored.format,
+        stored.provider,
+        stored.subject,
+        stored.letter,
+        stored.email,
+      ]),
+    );
     setResult(
       stored.letter || stored.email
         ? {
@@ -317,13 +435,19 @@ export function Desk({
       setError(readError(body) ?? "沒有刪掉。");
       return;
     }
-    if (letterId === id) startNew();
+    if (letterId === id) resetDesk();
     await loadList(setLetters, setListError);
   }
 
   function startNew() {
+    if (dirty && !window.confirm("這封信還有未儲存的修改，確定要開新信件？")) return;
+    resetDesk();
+  }
+
+  function resetDesk() {
     clearSelectedJob();
     setLetterId(null);
+    setResume(accountResume);
     setJobDescription("");
     setCompany("");
     setRole("");
@@ -333,6 +457,7 @@ export function Desk({
     setEmailBody("");
     setSubject("");
     setInstruction("");
+    setSavedSig("");
     setError("");
   }
 
@@ -350,6 +475,14 @@ export function Desk({
   const showEmail = Boolean(emailBody);
   const activePane: Pane = showLetter && showEmail ? pane : showEmail ? "email" : "letter";
   const activeText = activePane === "email" ? emailWithSubject(subject, emailBody, language) : letter;
+  const query = searchQuery.trim().toLowerCase();
+  const filteredLetters = query
+    ? letters.filter((item) =>
+        `${item.role} ${item.company} ${item.subject}`.toLowerCase().includes(query),
+      )
+    : letters;
+  const usingSnapshot = Boolean(letterId && accountResume && resume && resume !== accountResume);
+  const canExpandResume = resume.length > 220 || resume.split("\n").length > 6;
 
   return (
     <KeywordBook>
@@ -361,12 +494,23 @@ export function Desk({
           <Button type="button" variant="outline" className="w-full min-w-0 max-w-full" onClick={startNew}>
             新的一封
           </Button>
+          {letters.length > 5 ? (
+            <Input
+              value={searchQuery}
+              aria-label="搜尋信件"
+              placeholder="搜尋職位或公司"
+              onChange={(event) => setSearchQuery(event.target.value)}
+              className="h-8 text-xs"
+            />
+          ) : null}
           {listError ? <p className="text-xs text-destructive">{listError}</p> : null}
           <ul className="grid min-w-0 gap-1">
             {letters.length === 0 ? (
               <li className="px-1 text-sm text-muted-foreground">存進 Supabase 的信會列在這裡。</li>
+            ) : filteredLetters.length === 0 ? (
+              <li className="px-1 text-xs text-muted-foreground">沒有符合條件的信件。</li>
             ) : null}
-            {letters.map((item) => (
+            {filteredLetters.map((item) => (
               <li key={item.id} className="flex min-w-0 items-start gap-1">
                 <button
                   type="button"
@@ -400,23 +544,50 @@ export function Desk({
           <CardContent>
             <form className="@container grid min-w-0 gap-4" onSubmit={onSubmit}>
               <div className="grid gap-1.5">
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-sm font-medium">履歷</p>
-                  <Link href="/settings" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
-                    在設定頁修改
-                  </Link>
+                  <span className="flex flex-wrap items-center gap-3">
+                    {usingSnapshot ? (
+                      <button
+                        type="button"
+                        className="text-xs text-primary underline-offset-4 hover:underline"
+                        onClick={() => setResume(accountResume)}
+                      >
+                        改用目前設定頁履歷
+                      </button>
+                    ) : null}
+                    {canExpandResume ? (
+                      <button
+                        type="button"
+                        className="text-xs text-muted-foreground underline-offset-4 hover:underline"
+                        onClick={() => setResumeExpanded((expanded) => !expanded)}
+                      >
+                        {resumeExpanded ? "收起" : "展開全文"}
+                      </button>
+                    ) : null}
+                    <Link href="/settings" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
+                      在設定頁修改
+                    </Link>
+                  </span>
                 </div>
                 {resume ? (
                   <KeywordText
                     text={resume}
-                    className="line-clamp-6 text-sm leading-6 whitespace-pre-wrap text-muted-foreground"
+                    className={cn(
+                      "text-sm leading-6 whitespace-pre-wrap text-muted-foreground",
+                      !resumeExpanded && "line-clamp-6",
+                    )}
                   />
                 ) : (
                   <p className="text-sm leading-6 text-muted-foreground">
                     尚未儲存履歷。到設定頁貼上或上傳，撰寫時會使用那一份。
                   </p>
                 )}
-                {storedFile ? <p className="text-xs text-muted-foreground">已儲存 {storedFile}</p> : null}
+                {usingSnapshot ? (
+                  <p className="text-xs text-muted-foreground">目前顯示這封信當時儲存的履歷版本。</p>
+                ) : storedFile ? (
+                  <p className="text-xs text-muted-foreground">已儲存 {storedFile}</p>
+                ) : null}
               </div>
 
               <div className="grid gap-1.5">
@@ -439,9 +610,25 @@ export function Desk({
                   value={jobDescription}
                   maxLength={20000}
                   onChange={(event) => setJobDescription(event.target.value)}
-                  placeholder="貼上招聘頁或職缺描述。"
+                  placeholder="貼上招聘頁、職缺描述，或直接貼上 JobsDB 職缺網址。"
                   className="field-sizing-fixed min-h-40 w-full max-w-full resize-y"
                 />
+                {jobsdbDetected.ok ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs">
+                    <span className="text-muted-foreground">偵測到 JobsDB 職缺連結，可直接讀取內容。</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={readingJob}
+                      onClick={() => void readInlineJobsdb(jobsdbDetected.url)}
+                    >
+                      <Link2 />
+                      {readingJob ? "讀取中" : "讀取這則職缺"}
+                    </Button>
+                  </div>
+                ) : null}
+                <JobKeywordSummary jobDescription={jobDescription} />
               </div>
 
               <div className="grid min-w-0 gap-3 sm:grid-cols-2">
@@ -476,7 +663,7 @@ export function Desk({
                   {error}
                 </p>
               ) : null}
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button type="submit" size="lg" className="h-10" disabled={loading}>
                   <PenLine />
                   {loading ? "正在對照履歷與職缺" : "撰寫並儲存"}
@@ -484,6 +671,11 @@ export function Desk({
                 <Button type="button" variant="outline" className="h-10" disabled={saving} onClick={() => void saveCurrent()}>
                   {saving ? "儲存中" : "只儲存"}
                 </Button>
+                {savedNotice ? (
+                  <span className="text-xs text-muted-foreground">已儲存</span>
+                ) : dirty ? (
+                  <span className="text-xs text-muted-foreground">有未儲存的修改</span>
+                ) : null}
               </div>
               <p className="text-xs leading-5 text-muted-foreground">
                 {provider === "grok"
@@ -533,6 +725,12 @@ export function Desk({
                       value={instruction}
                       maxLength={300}
                       onChange={(event) => setInstruction(event.target.value)}
+                      onKeyDown={(event) => {
+                        if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+                          event.preventDefault();
+                          void revise();
+                        }
+                      }}
                       placeholder="例如把開頭寫短，並不要加入履歷沒有的工具。"
                       className="field-sizing-fixed min-h-20 w-full max-w-full resize-y"
                     />
@@ -549,7 +747,18 @@ export function Desk({
                   </div>
                   {showEmail ? (
                     <div className="grid gap-1.5">
-                      <Label htmlFor="subject">主旨</Label>
+                      <div className="flex items-center justify-between gap-3">
+                        <Label htmlFor="subject">主旨</Label>
+                        {subject.trim() ? (
+                          <button
+                            type="button"
+                            className="text-xs text-muted-foreground underline-offset-4 hover:underline"
+                            onClick={() => void copyText(subject, setCopiedSubject)}
+                          >
+                            {copiedSubject ? "已複製主旨" : "複製主旨"}
+                          </button>
+                        ) : null}
+                      </div>
                       <Input id="subject" value={subject} onChange={(event) => setSubject(event.target.value)} />
                     </div>
                   ) : null}
@@ -579,9 +788,7 @@ export function Desk({
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={() =>
-                        download(activePane === "email" ? "application-email.txt" : "cover-letter.txt", activeText)
-                      }
+                      onClick={() => download(downloadFilename(activePane, company, role), activeText)}
                     >
                       <Download />
                       下載
@@ -762,6 +969,32 @@ async function copyText(text: string, setCopied: (value: boolean) => void) {
   }
   setCopied(true);
   window.setTimeout(() => setCopied(false), 2000);
+}
+
+function JobKeywordSummary({ jobDescription }: { jobDescription: string }) {
+  const keywords = useKeywords();
+  if (keywords.length === 0 || !jobDescription.trim()) return null;
+  const matched = matchingKeywords(jobDescription, keywords);
+  if (matched.length === 0) return null;
+  return (
+    <p className="text-xs leading-5 text-muted-foreground">
+      職缺出現的已記錄關鍵字：{matched.map((item) => item.text).join("、")}
+    </p>
+  );
+}
+
+function downloadFilename(pane: Pane, company: string, role: string): string {
+  const base = pane === "email" ? "application-email" : "cover-letter";
+  const parts = [company, role]
+    .map((part) =>
+      part
+        .trim()
+        .replace(/[\\/:*?"<>|]+/g, "")
+        .replace(/\s+/g, "-")
+        .slice(0, 40),
+    )
+    .filter(Boolean);
+  return parts.length > 0 ? `${base}-${parts.join("-")}.txt` : `${base}.txt`;
 }
 
 function download(filename: string, text: string) {

@@ -68,7 +68,18 @@ export async function saveUserKeys(session: Session, patch: KeyPatch): Promise<S
     .insert({ user_id: session.userId, ...record })
     .select("user_id")
     .maybeSingle();
-  if (inserted.error) return writeFailure(inserted.error);
+  if (inserted.error) {
+    if (inserted.error.code === "23505") {
+      const raced = await session.data
+        .from("user_secrets")
+        .update(record)
+        .eq("user_id", session.userId)
+        .select("user_id")
+        .maybeSingle();
+      if (!raced.error && raced.data) return next;
+    }
+    return writeFailure(inserted.error);
+  }
   return next;
 }
 
