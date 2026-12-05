@@ -1,6 +1,14 @@
 import { composeStructured } from "@/lib/compose";
 import { resolveModelKey } from "@/lib/credentials";
-import { parseDraftInput, parseLetterId, parseRevision, type DraftOutput, type DraftRevision } from "@/lib/draft";
+import {
+  draftIsGrounded,
+  parseDraftInput,
+  parseLetterId,
+  parseRevision,
+  type DraftInput,
+  type DraftOutput,
+  type DraftRevision,
+} from "@/lib/draft";
 import { allowWrite } from "@/lib/guard";
 import { privateJson, readJson } from "@/lib/http";
 import { recordKeywordHits } from "@/lib/keywords";
@@ -17,9 +25,6 @@ export async function POST(request: Request) {
   if (session instanceof Response) return session;
   const keys = await keysForRequest(session);
   if (keys instanceof Response) return keys;
-  if (!allowWrite(session.userId)) {
-    return privateJson({ error: "這十分鐘已經寫了八次，請稍後再寫。" }, 429);
-  }
 
   const body = await readJson(request, 80_000);
   if (!body.ok) return body.response;
@@ -31,6 +36,9 @@ export async function POST(request: Request) {
     body.value && typeof body.value === "object" ? (body.value as { letterId?: unknown }).letterId : null,
   );
   if (!letterId.ok) return privateJson({ error: letterId.error }, 400);
+  if (!allowWrite(session.userId)) {
+    return privateJson({ error: "這十分鐘已經寫了八次，請稍後再寫。" }, 429);
+  }
 
   let draft = composeStructured(parsed.value);
   const resolved = resolveModelKey(parsed.value.provider, keys);
@@ -38,7 +46,7 @@ export async function POST(request: Request) {
     const code = resolved.source === "none" ? "missing" : "unauthorized";
     const source = resolved.source === "user" ? "user" : "system";
     const notice = fallbackNotice(parsed.value.provider, code, source);
-    draft = revision.revision ? keepRevision(revision.revision, notice) : { ...draft, notice };
+    draft = revision.revision ? keepRevision(parsed.value, revision.revision, notice) : { ...draft, notice };
   } else {
     try {
       draft = await writeWithModel(
@@ -59,7 +67,7 @@ export async function POST(request: Request) {
       const source = resolved.source === "user" ? "user" : "system";
       const notice = fallbackNotice(parsed.value.provider, code, source);
       draft = revision.revision
-        ? keepRevision(revision.revision, notice)
+        ? keepRevision(parsed.value, revision.revision, notice)
         : { ...composeStructured(parsed.value), notice };
     }
   }
@@ -86,7 +94,11 @@ export async function POST(request: Request) {
   return privateJson({ ...draft, provider: parsed.value.provider, id: saved.id, stored: true, saveError: "" });
 }
 
-function keepRevision(revision: DraftRevision, notice: string): DraftOutput {
+function keepRevision(input: DraftInput, revision: DraftRevision, notice: string): DraftOutput {
+  const context = `${input.company}\n${input.role}\n${input.hiringManager}`;
+  if (!draftIsGrounded(input.resume, revision, context)) {
+    return { ...composeStructured(input), notice };
+  }
   return {
     mode: revision.mode,
     subject: revision.subject,

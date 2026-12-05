@@ -16,9 +16,6 @@ export async function POST(request: Request) {
   const supabase = await createAuthClient();
   if (!supabase) return privateJson({ error: "Supabase 尚未設定。" }, 503);
   const { data, error } = await supabase.auth.signInWithPassword(credentials);
-  if (error?.code === "email_not_confirmed") {
-    return privateJson({ error: "請先到信箱按確認連結，再登入。" }, 401);
-  }
   if (error || !data.session || !data.user) return privateJson({ error: "電郵或密碼不正確。" }, 401);
   const session = readExtensionTokens(request, data.session);
   return privateJson({

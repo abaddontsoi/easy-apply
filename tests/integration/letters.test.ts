@@ -89,6 +89,37 @@ describe("letter routes", { concurrency: 1 }, () => {
     assert.equal(gone.status, 404);
   });
 
+  it("does not store a letter whose claims are absent from the résumé", async () => {
+    configureTestEnv();
+    const desk = installDesk([USER_A]);
+    const inventedFacts = await createLetter(
+      jsonRequest(
+        "http://127.0.0.1/api/letters",
+        letterBody({
+          letter: "I received a Nobel Prize while working at SpaceX in 2019.",
+          email: "I joined SpaceX.",
+          usedFacts: ["Nobel Prize", "SpaceX"],
+        }),
+      ),
+    );
+    assert.equal(inventedFacts.status, 400);
+    assert.match(String((await readPayload(inventedFacts)).error), /履歷裡沒有/);
+    assert.equal(desk.rows.length, 0);
+
+    const inventedProse = await createLetter(
+      jsonRequest(
+        "http://127.0.0.1/api/letters",
+        letterBody({
+          letter: "I have Kubernetes experience running production clusters.",
+          email: "I am applying.",
+          usedFacts: ["Ran the quarterly launch calendar"],
+        }),
+      ),
+    );
+    assert.equal(inventedProse.status, 400);
+    assert.equal(desk.rows.length, 0);
+  });
+
   it("rejects an invalid id and a letter that is too short", async () => {
     configureTestEnv();
     installDesk([USER_A]);

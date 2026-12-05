@@ -50,9 +50,9 @@ describe("settings", { concurrency: 1 }, () => {
             message: {
               content: JSON.stringify({
                 subject: "Hello",
-                letter: "Letter from the saved key.",
-                email: "Email from the saved key.",
-                usedFacts: ["fact"],
+                letter: "Ran the quarterly launch calendar for a B2B workflow product used by 1,200 teams.",
+                email: "Coordinated 30 client workshops a year for a retail analytics consultancy.",
+                usedFacts: ["1,200 teams"],
                 omissions: [],
               }),
             },

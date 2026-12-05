@@ -53,19 +53,30 @@ describe("model helpers", { concurrency: 1 }, () => {
     const calls = stubFetch(
       chat({
         subject: "Hello",
-        letter: "Letter body.",
+        letter: "Ran the quarterly launch calendar for a product used by 1,200 teams.",
         email: "Should be dropped.",
-        usedFacts: [" fact ", ...Array.from({ length: 8 }, (_, index) => `extra ${index}`), ""],
+        usedFacts: [
+          " Chloe Chan ",
+          "Ran the quarterly",
+          "launch calendar",
+          "for a product",
+          "1,200 teams",
+          "quarterly launch",
+          "product used",
+          "used by 1,200",
+          "calendar for",
+          "",
+        ],
         omissions: ["gap"],
       }),
     );
     const draft = await writeWithModel(input({ format: "letter" }));
     assert.equal(draft.mode, "model");
     assert.equal(draft.subject, "Hello");
-    assert.equal(draft.letter, "Letter body.");
+    assert.equal(draft.letter, "Ran the quarterly launch calendar for a product used by 1,200 teams.");
     assert.equal(draft.email, "");
     assert.equal(draft.usedFacts.length, 8);
-    assert.equal(draft.usedFacts[0], "fact");
+    assert.equal(draft.usedFacts[0], "Chloe Chan");
     assert.equal(calls.length, 1);
     assert.match(calls[0]?.url ?? "", /api\.x\.ai/);
     assert.equal(bearerMatches(calls[0]?.init), true);
@@ -79,9 +90,9 @@ describe("model helpers", { concurrency: 1 }, () => {
     const calls = stubFetch(
       chat({
         subject: "Hello",
-        letter: "Letter body.",
+        letter: "Ran the quarterly launch calendar for a product used by 1,200 teams.",
         email: "",
-        usedFacts: ["fact"],
+        usedFacts: ["1,200 teams"],
         omissions: [],
       }),
     );
@@ -206,7 +217,7 @@ describe("model helpers", { concurrency: 1 }, () => {
           subject: "主旨",
           letter: "改短的信。",
           email: "",
-          usedFacts: ["fact"],
+          usedFacts: ["1,200 teams"],
           omissions: [],
         }),
       ),
@@ -252,14 +263,14 @@ describe("model helpers", { concurrency: 1 }, () => {
       }
       return chat({
         subject: "Hello",
-        letter: "Letter body.",
-        email: "Email body.",
-        usedFacts: ["1,200 teams"],
+        letter: "Chloe Chan",
+        email: "Chloe Chan",
+        usedFacts: ["Chloe Chan"],
         omissions: [],
       });
     });
     const draft = await writeWithModel(input({ resume: `Chloe Chan\n${padding}` }));
-    assert.equal(draft.letter, "Letter body.");
+    assert.equal(draft.letter, "Chloe Chan");
     const rewrites = calls.filter((call) => systemText(call).startsWith("You compress"));
     const letters = calls.filter((call) => systemText(call).startsWith("You write"));
     assert.equal(rewrites.length, 2);
@@ -314,14 +325,14 @@ describe("model helpers", { concurrency: 1 }, () => {
       if (system.startsWith("You compress")) return { choices: [{ message: { content: "   " } }] };
       return chat({
         subject: "Hello",
-        letter: "Letter body.",
+        letter: "Kept metric 1,200 teams.",
         email: "",
         usedFacts: ["1,200 teams"],
         omissions: [],
       });
     });
     const draft = await writeWithModel(input({ format: "letter", resume }));
-    assert.equal(draft.letter, "Letter body.");
+    assert.equal(draft.letter, "Kept metric 1,200 teams.");
     const letter = calls.find((call) => systemText(call).startsWith("You write"));
     const résumé = quoted(userText(letter), "Résumé");
     assert.match(résumé, /Chloe Chan/);
@@ -393,6 +404,42 @@ describe("model helpers", { concurrency: 1 }, () => {
       return true;
     });
     assert.equal(calls.length, 2);
+  });
+
+  it("rejects a model draft that cites a fact missing from the résumé", async () => {
+    rememberKeys();
+    process.env.XAI_API_KEY = FAKE_KEY;
+    const missingFact = stubFetch(
+      chat({
+        subject: "Hello",
+        letter: "Ran the quarterly launch calendar for a product used by 1,200 teams.",
+        email: "",
+        usedFacts: ["SpaceX"],
+        omissions: [],
+      }),
+    );
+    await assert.rejects(writeWithModel(input({ format: "letter" })), (error: unknown) => {
+      assert.ok(error instanceof ModelError);
+      assert.equal(error.code, "bad_response");
+      return true;
+    });
+    assert.equal(missingFact.length, 2);
+
+    const inventedProse = stubFetch(
+      chat({
+        subject: "Hello",
+        letter: "I received a Nobel Prize while working at SpaceX in 2019.",
+        email: "",
+        usedFacts: ["1,200 teams"],
+        omissions: [],
+      }),
+    );
+    await assert.rejects(writeWithModel(input({ format: "letter" })), (error: unknown) => {
+      assert.ok(error instanceof ModelError);
+      assert.equal(error.code, "bad_response");
+      return true;
+    });
+    assert.equal(inventedProse.length, 2);
   });
 });
 

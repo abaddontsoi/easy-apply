@@ -51,6 +51,39 @@ describe("auth routes", { concurrency: 1 }, () => {
     assert.equal(broken.status, 400);
   });
 
+  it("uses the same error for an unconfirmed email and a wrong password", async () => {
+    configureTestEnv();
+    installAuth({
+      auth: {
+        async getUser() {
+          return { data: { user: null }, error: { message: "no session" } };
+        },
+        async signInWithPassword() {
+          return {
+            data: { user: null, session: null },
+            error: { message: "Email not confirmed", code: "email_not_confirmed" },
+          };
+        },
+        async signUp() {
+          return { data: { user: null, session: null }, error: { message: "no" } };
+        },
+        async signOut() {
+          return { error: null };
+        },
+      },
+    });
+    const unconfirmed = await login(jsonRequest("http://127.0.0.1/api/auth/login", credentials()));
+    assert.equal(unconfirmed.status, 401);
+    assert.equal((await readPayload(unconfirmed)).error, "電郵或密碼不正確。");
+
+    installDesk([USER_A]);
+    const wrong = await login(
+      jsonRequest("http://127.0.0.1/api/auth/login", { email: USER_A.email, password: "wrong-password" }),
+    );
+    assert.equal(wrong.status, 401);
+    assert.equal((await readPayload(wrong)).error, "電郵或密碼不正確。");
+  });
+
   it("rejects a wrong password and signs in with a normalized email", async () => {
     configureTestEnv();
     const desk = installDesk([USER_A]);
