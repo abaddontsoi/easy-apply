@@ -1,4 +1,4 @@
-import { parseSavedLetter } from "@/lib/draft";
+import { draftIsGrounded, parseSavedLetter } from "@/lib/draft";
 import { privateJson, readJson } from "@/lib/http";
 import { listLetters, saveLetter } from "@/lib/letters";
 import { requireUser } from "@/lib/session";
@@ -22,7 +22,22 @@ export async function POST(request: Request) {
   const parsed = parseSavedLetter(body.value);
   if (!parsed.ok) return privateJson({ error: parsed.error }, 400);
   const { letterId, ...letter } = parsed.value;
+  if (!letterIsGrounded(letter)) {
+    return privateJson({ error: "這封信用了履歷裡沒有的內容，所以沒有存下來。" }, 400);
+  }
   const saved = await saveLetter(session, letterId, letter, letter);
   if (saved instanceof Response) return saved;
   return privateJson({ id: saved.id, stored: true });
+}
+
+function letterIsGrounded(letter: {
+  resume: string;
+  company: string;
+  role: string;
+  hiringManager: string;
+  usedFacts: string[];
+  letter: string;
+  email: string;
+}): boolean {
+  return draftIsGrounded(letter.resume, letter, `${letter.company}\n${letter.role}\n${letter.hiringManager}`);
 }

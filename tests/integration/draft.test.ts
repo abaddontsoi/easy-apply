@@ -114,6 +114,80 @@ describe("draft route", { concurrency: 1 }, () => {
     assert.equal(desk.rows[0]?.mode, "model");
   });
 
+  it("does not store invented model prose or an ungrounded revision as a clean draft", async () => {
+    configureTestEnv();
+    process.env.XAI_API_KEY = FAKE_KEY;
+    const desk = installDesk([USER_A]);
+    globalThis.fetch = (async () =>
+      Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                subject: "Hello",
+                letter: "I received a Nobel Prize while working at SpaceX in 2019.",
+                email: "I joined SpaceX after the Nobel Prize.",
+                usedFacts: ["Nobel Prize", "SpaceX"],
+                omissions: [],
+              }),
+            },
+          },
+        ],
+      })) as typeof fetch;
+
+    const invented = await draft(jsonRequest("http://127.0.0.1/api/draft", letterBody()));
+    assert.equal(invented.status, 200);
+    const inventedBody = await readPayload(invented);
+    assert.equal(inventedBody.mode, "structured");
+    assert.notEqual(inventedBody.notice, "");
+    assert.doesNotMatch(String(inventedBody.letter), /Nobel|SpaceX/);
+    assert.doesNotMatch(String(inventedBody.email), /Nobel|SpaceX/);
+    assert.match(String(inventedBody.letter), /1,200 teams/);
+    assert.doesNotMatch(String(desk.rows[0]?.letter), /Nobel|SpaceX/);
+    assert.match(String(desk.rows[0]?.letter), /1,200 teams/);
+
+    delete process.env.XAI_API_KEY;
+    const revised = await draft(
+      jsonRequest(
+        "http://127.0.0.1/api/draft",
+        letterBody({
+          instruction: "補上叢集經驗",
+          mode: "structured",
+          letter: "I have Kubernetes experience running production clusters.",
+          email: "I have Kubernetes experience running production clusters.",
+          usedFacts: ["Ran the quarterly launch calendar"],
+        }),
+      ),
+    );
+    assert.equal(revised.status, 200);
+    const revisedBody = await readPayload(revised);
+    assert.equal(revisedBody.mode, "structured");
+    assert.doesNotMatch(String(revisedBody.letter), /Kubernetes/);
+    assert.doesNotMatch(String(revisedBody.email), /Kubernetes/);
+    assert.match(String(revisedBody.letter), /1,200 teams/);
+    assert.equal(String(desk.rows.at(-1)?.letter).includes("Kubernetes"), false);
+  });
+
+  it("does not spend a write on a body that fails to parse", async () => {
+    configureTestEnv();
+    const desk = installDesk([USER_A]);
+    for (let count = 0; count < 8; count += 1) {
+      const rejected = await draft(jsonRequest("http://127.0.0.1/api/draft", {}));
+      assert.equal(rejected.status, 400);
+    }
+    const written = await draft(jsonRequest("http://127.0.0.1/api/draft", letterBody()));
+    assert.equal(written.status, 200);
+    assert.equal(desk.rows.length, 1);
+
+    for (let count = 1; count < 8; count += 1) {
+      const again = await draft(jsonRequest("http://127.0.0.1/api/draft", letterBody({ role: `Role ${count}` })));
+      assert.equal(again.status, 200);
+    }
+    const blocked = await draft(jsonRequest("http://127.0.0.1/api/draft", letterBody()));
+    assert.equal(blocked.status, 429);
+    assert.equal(desk.rows.length, 8);
+  });
+
   it("rejects an instruction longer than 300 characters before storing a letter", async () => {
     configureTestEnv();
     const desk = installDesk([USER_A]);

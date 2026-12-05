@@ -23,7 +23,7 @@ export type SupabaseAuthDouble = {
     }>;
     signInWithPassword: (credentials: { email: string; password: string }) => Promise<{
       data: { user: { id: string; email?: string | null } | null; session: unknown };
-      error: { message: string } | null;
+      error: { message: string; code?: string } | null;
     }>;
     signUp: (credentials: { email: string; password: string }) => Promise<{
       data: { user: { id: string; email?: string | null } | null; session: unknown };
