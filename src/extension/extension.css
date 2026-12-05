@@ -1,0 +1,6 @@
+@import "../app/globals.css";
+
+:root {
+  --font-sans: "Noto Sans TC", "PingFang HK", "PingFang TC", "Heiti TC", "Microsoft JhengHei", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Noto Serif TC", "Songti TC", "STSong", "PMingLiU", Georgia, ui-serif, serif;
+}

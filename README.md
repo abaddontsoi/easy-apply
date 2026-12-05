@@ -62,6 +62,22 @@ npm run dev:infisical
 
 `infisical init` writes `.infisical.yaml` with the project id only. Commit that file. `npm run dev:infisical` runs `infisical secrets-manager run --env=staging -- npm run dev` and injects the `staging` secrets. The dev server listens on port 4747. `npm test` runs the unit and integration suites. `npm run lint` runs ESLint.
 
+## Chrome Extension (Manifest V3)
+
+Build the unpacked Chrome Extension into `dist-extension/`:
+
+```bash
+npm run build:extension
+```
+
+1. Start the Next.js backend locally (`npm run dev:infisical`, default `http://127.0.0.1:4747`) or deploy it on Railway (`https://...`).
+2. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `dist-extension`.
+3. Click the **函** toolbar icon on any job posting tab (JobsDB, LinkedIn, Greenhouse, Lever, or any career site) to open the **Side Panel**:
+   - **擷取目前分頁職缺** uses `activeTab` + `scripting` on click (no broad background host permissions) to parse JobsDB DOM, `JobPosting` JSON-LD, or highlighted text directly from the open tab.
+   - **展開完整書桌** opens `desk.html` in a full Chrome tab with the complete two-column Writing Desk, Keyword Statistics (`#/stats`), and Résumé / API Key / Server URL Settings (`#/settings`).
+   - Right-clicking highlighted text on a web page also offers **傳送到函箋撰寫求職信**.
+4. Supabase and model API keys remain strictly on the Next.js server; the extension authenticates via `Authorization: Bearer` tokens kept only in `chrome.storage.session`.
+
 ## Testing
 
 No Supabase project or model key is required.

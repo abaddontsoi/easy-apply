@@ -1,4 +1,4 @@
-import { privateJson, readJson } from "@/lib/http";
+import { privateJson, readExtensionTokens, readJson } from "@/lib/http";
 import { createAuthClient, supabaseConfigured } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -20,7 +20,12 @@ export async function POST(request: Request) {
   if (!data.session) {
     return privateJson({ email: credentials.email, needsConfirmation: true });
   }
-  return privateJson({ email: data.user?.email ?? credentials.email, needsConfirmation: false });
+  const session = readExtensionTokens(request, data.session);
+  return privateJson({
+    email: data.user?.email ?? credentials.email,
+    needsConfirmation: false,
+    ...(session ? { session } : {}),
+  });
 }
 
 function readCredentials(value: unknown): { email: string; password: string } | null {

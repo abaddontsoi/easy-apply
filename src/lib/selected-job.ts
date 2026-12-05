@@ -1,4 +1,5 @@
 const STORAGE_KEY = "easy-apply.selected-job";
+export const SELECTED_JOB_EVENT = "easy-apply:selected-job";
 
 export type SelectedJob = {
   company: string;
@@ -19,6 +20,9 @@ export function storeSelectedJob(job: SelectedJob): void {
   } catch {
     // The in-memory copy still carries the selection to the next page.
   }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(SELECTED_JOB_EVENT));
+  }
 }
 
 export function peekSelectedJob(): SelectedJob | null {
@@ -29,6 +33,12 @@ export function peekSelectedJob(): SelectedJob | null {
     pending = null;
   }
   return pending;
+}
+
+export function consumeSelectedJob(): SelectedJob | null {
+  const job = peekSelectedJob();
+  if (job) clearSelectedJob();
+  return job;
 }
 
 export function clearSelectedJob(): void {
