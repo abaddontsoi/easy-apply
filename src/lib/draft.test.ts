@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { LIMITS, parseDraftInput, parseLetterId, parseRevision, parseSavedLetter } from "./draft";
+import {
+  LIMITS,
+  draftIsGrounded,
+  parseDraftInput,
+  parseLetterId,
+  parseRevision,
+  parseSavedLetter,
+} from "./draft";
 
 const LETTER_ID = "123e4567-e89b-42d3-a456-426614174000";
 
@@ -124,5 +131,85 @@ describe("parseSavedLetter", () => {
     const parsed = parseSavedLetter(request({ mode: "invented" }));
     assert.equal(parsed.ok, true);
     if (parsed.ok) assert.equal(parsed.value.mode, "structured");
+  });
+});
+
+describe("draftIsGrounded", () => {
+  const resume = "Chloe Chan\nRan the quarterly launch calendar for a product used by 1,200 teams.";
+  const context = "Lumen Ledger\nOperations Manager\n";
+
+  it("keeps a letter whose sentence openings are ordinary words", () => {
+    assert.equal(
+      draftIsGrounded(
+        resume,
+        {
+          usedFacts: ["1,200 teams"],
+          letter: [
+            "Dear Hiring Manager,",
+            "",
+            "This role at Lumen Ledger fits.",
+            "",
+            "Previously I ran the quarterly launch calendar for a product used by 1,200 teams.",
+            "",
+            "Best regards,",
+            "Chloe Chan",
+          ].join("\n"),
+          email: "This note is shorter.\n\nKind regards,\nChloe Chan",
+        },
+        context,
+      ),
+      true,
+    );
+  });
+
+  it("rejects an invented name even when the cited fact is real", () => {
+    assert.equal(
+      draftIsGrounded(
+        resume,
+        {
+          usedFacts: ["1,200 teams"],
+          letter: "I received a Nobel Prize while working at SpaceX in 2019.",
+          email: "",
+        },
+        context,
+      ),
+      false,
+    );
+    assert.equal(
+      draftIsGrounded(
+        resume,
+        {
+          usedFacts: ["1,200 teams"],
+          letter: "Kubernetes is the cluster tool I ran.",
+          email: "",
+        },
+        context,
+      ),
+      false,
+    );
+    assert.equal(
+      draftIsGrounded(
+        resume,
+        {
+          usedFacts: ["1,200 teams"],
+          letter: "SpaceX trained the launch calendar team.",
+          email: "",
+        },
+        context,
+      ),
+      false,
+    );
+    assert.equal(
+      draftIsGrounded(
+        resume,
+        {
+          usedFacts: ["SpaceX"],
+          letter: "I ran the quarterly launch calendar for a product used by 1,200 teams.",
+          email: "",
+        },
+        context,
+      ),
+      false,
+    );
   });
 });

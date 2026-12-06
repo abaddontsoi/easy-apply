@@ -188,6 +188,85 @@ describe("draft route", { concurrency: 1 }, () => {
     assert.equal(desk.rows.length, 8);
   });
 
+  it("keeps a grounded Gemini letter instead of switching to the structured draft", async () => {
+    configureTestEnv();
+    process.env.GEMINI_API_KEY = FAKE_KEY;
+    const desk = installDesk([USER_A]);
+    const letter = [
+      "Dear Hiring Manager,",
+      "",
+      "I am applying for the Operations Manager role at Lumen Ledger. I ran the quarterly launch calendar for a product used by 1,200 teams.",
+      "",
+      "Before that, I coordinated the launch calendar.",
+      "",
+      "Best regards,",
+      "Chloe Chan",
+    ].join("\n");
+    const email = [
+      "I am applying for the Operations Manager role at Lumen Ledger.",
+      "",
+      "I ran the quarterly launch calendar for a product used by 1,200 teams.",
+      "",
+      "Kind regards,",
+      "Chloe Chan",
+    ].join("\n");
+    const calls: { url: string; init: RequestInit }[] = [];
+    globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return Response.json({
+        candidates: [
+          {
+            content: {
+              role: "model",
+              parts: [
+                { thought: true, text: "use only the résumé" },
+                {
+                  thoughtSignature: "unit-test-signature",
+                  text: JSON.stringify({
+                    subject: "Application for Operations Manager",
+                    letter,
+                    email,
+                    usedFacts: ["1,200 teams", "Ran the quarterly launch calendar"],
+                    omissions: ["Kubernetes"],
+                  }),
+                },
+              ],
+            },
+            finishReason: "STOP",
+          },
+        ],
+      });
+    }) as typeof fetch;
+
+    const response = await draft(
+      jsonRequest(
+        "http://127.0.0.1/api/draft",
+        letterBody({
+          provider: "gemini",
+          letterId: null,
+          mode: "structured",
+          subject: "",
+          letter: "",
+          email: "",
+          usedFacts: [],
+          omissions: [],
+          notice: "",
+        }),
+      ),
+    );
+    assert.equal(response.status, 200);
+    const body = await readPayload(response);
+    assert.equal(body.mode, "model");
+    assert.equal(body.notice, "");
+    assert.equal(body.letter, letter);
+    assert.equal(body.email, email);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0]?.url ?? "", /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-3\.5-flash-lite:generateContent/);
+    assert.equal(desk.rows[0]?.mode, "model");
+    assert.equal(desk.rows[0]?.letter, letter);
+    assert.equal(desk.rows[0]?.notice, "");
+  });
+
   it("rejects an instruction longer than 300 characters before storing a letter", async () => {
     configureTestEnv();
     const desk = installDesk([USER_A]);
