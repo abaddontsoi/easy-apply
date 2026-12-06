@@ -2,7 +2,7 @@
 
 import { AppShell } from "@/components/app-shell";
 import { KeywordArea, KeywordBook, KeywordText, useKeywords } from "@/components/keyword-book";
-import { clearSelectedJob, peekSelectedJob } from "@/lib/selected-job";
+import { SELECTED_JOB_EVENT, clearSelectedJob, consumeSelectedJob } from "@/lib/selected-job";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -179,20 +179,25 @@ export function Desk({
   }, []);
 
   useEffect(() => {
-    const selected = peekSelectedJob();
-    if (!selected) return;
-    setLetterId(null);
-    setJobDescription(selected.text);
-    setCompany(selected.company);
-    setRole(selected.role);
-    setHiringManager("");
-    setResult(null);
-    setLetter("");
-    setEmailBody("");
-    setSubject("");
-    setInstruction("");
-    setError("");
-    queueMicrotask(() => clearSelectedJob());
+    function applySelected() {
+      const selected = consumeSelectedJob();
+      if (!selected) return;
+      setLetterId(null);
+      setJobDescription(selected.text);
+      setCompany(selected.company);
+      setRole(selected.role);
+      setHiringManager("");
+      setResult(null);
+      setLetter("");
+      setEmailBody("");
+      setSubject("");
+      setInstruction("");
+      setSavedSig("");
+      setError("");
+    }
+    applySelected();
+    window.addEventListener(SELECTED_JOB_EVENT, applySelected);
+    return () => window.removeEventListener(SELECTED_JOB_EVENT, applySelected);
   }, []);
 
   useEffect(() => {

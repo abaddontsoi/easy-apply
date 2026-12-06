@@ -30,6 +30,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Build Chrome Extension
+        run: npm run build:extension
+
       - name: Run unit and integration tests
         run: npm test
 

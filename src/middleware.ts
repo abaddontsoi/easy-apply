@@ -1,5 +1,6 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isExtensionOrigin } from "@/lib/http";
 import { readPublishableKey, readSupabaseUrl } from "@/lib/supabase-env";
 
 type PendingCookie = {
@@ -9,12 +10,22 @@ type PendingCookie = {
 };
 
 export async function middleware(request: NextRequest) {
+  const apiOrigin = request.nextUrl.pathname.startsWith("/api/") ? request.headers.get("origin") : null;
+  const extOrigin = isExtensionOrigin(apiOrigin) ? apiOrigin : null;
+  if (extOrigin && request.method === "OPTIONS") {
+    return withExtensionCors(new NextResponse(null, { status: 204 }), extOrigin);
+  }
+
   let response = NextResponse.next({ request });
+  if (request.headers.get("authorization")?.startsWith("Bearer ")) {
+    return extOrigin ? withExtensionCors(response, extOrigin) : response;
+  }
+
   const url = readSupabaseUrl(process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL);
   const key = readPublishableKey(
     process.env.SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
   );
-  if (!url || !key) return response;
+  if (!url || !key) return extOrigin ? withExtensionCors(response, extOrigin) : response;
 
   const pending: PendingCookie[] = [];
   const cacheHeaders = new Map<string, string>();
@@ -45,6 +56,14 @@ export async function middleware(request: NextRequest) {
     },
   });
   await supabase.auth.getUser();
+  return extOrigin ? withExtensionCors(response, extOrigin) : response;
+}
+
+function withExtensionCors(response: NextResponse, origin: string): NextResponse {
+  response.headers.set("Access-Control-Allow-Origin", origin);
+  response.headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+  response.headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Extension-Client");
+  response.headers.set("Vary", "Origin");
   return response;
 }
 

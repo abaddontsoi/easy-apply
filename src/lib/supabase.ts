@@ -1,6 +1,6 @@
 import { createClient as createSupabaseClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { createMemoryDataClient, type MemoryLetter } from "@/lib/memory-letters";
 import {
   readPublishableKey,
@@ -23,13 +23,17 @@ export type SupabaseAuthDouble = {
     }>;
     signInWithPassword: (credentials: { email: string; password: string }) => Promise<{
       data: { user: { id: string; email?: string | null } | null; session: unknown };
-      error: { message: string } | null;
+      error: { message: string; code?: string } | null;
     }>;
     signUp: (credentials: { email: string; password: string }) => Promise<{
       data: { user: { id: string; email?: string | null } | null; session: unknown };
       error: { message: string } | null;
     }>;
-    signOut: () => Promise<{ error: { message: string } | null }>;
+    signOut: (options?: { scope?: "global" | "local" | "others" }) => Promise<{ error: { message: string } | null }>;
+    refreshSession?: (currentSession: { refresh_token: string }) => Promise<{
+      data: { user: { id: string; email?: string | null } | null; session: unknown };
+      error: { message: string } | null;
+    }>;
   };
 };
 
@@ -104,6 +108,28 @@ async function openAuthClient() {
   const url = supabaseUrl();
   const key = publishableKey();
   if (!url || !key) return null;
+  const headerStore = await headers();
+  const bearer = parseBearerToken(headerStore.get("authorization"));
+  if (bearer !== null) {
+    const client = createSupabaseClient(url, key, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
+    const getUserWithJwt = client.auth.getUser.bind(client.auth);
+    client.auth.getUser = ((jwt?: string) => {
+      const token = jwt ?? bearer;
+      if (!token) {
+        return Promise.resolve({ data: { user: null }, error: { message: "invalid bearer token" } }) as ReturnType<
+          typeof getUserWithJwt
+        >;
+      }
+      return getUserWithJwt(token);
+    }) as typeof client.auth.getUser;
+    return client;
+  }
   const cookieStore = await cookies();
   return createServerClient(url, key, {
     cookies: {
@@ -164,21 +190,36 @@ function e2eDeskEnabled(): boolean {
   return process.env.NODE_ENV !== "production" && process.env.COVER_DESK_E2E === "1";
 }
 
+function parseBearerToken(header: string | null): string | null {
+  if (!header) return null;
+  const match = /^Bearer\s+([\x21-\x7E]{1,4096})$/i.exec(header.trim());
+  if (!match) return header.trim().toLowerCase().startsWith("bearer") ? "" : null;
+  return match[1] ?? "";
+}
+
 function e2eAuthClient(): SupabaseAuthDouble {
   const user = { id: E2E_USER.id, email: E2E_USER.email };
+  const session = {
+    access_token: "e2e-access-token",
+    refresh_token: "e2e-refresh-token",
+    expires_at: 4_102_444_800,
+  };
   return {
     auth: {
       async getUser() {
         return { data: { user }, error: null };
       },
       async signInWithPassword() {
-        return { data: { user, session: {} }, error: null };
+        return { data: { user, session }, error: null };
       },
       async signUp() {
-        return { data: { user, session: {} }, error: null };
+        return { data: { user, session }, error: null };
       },
       async signOut() {
         return { error: null };
+      },
+      async refreshSession() {
+        return { data: { user, session }, error: null };
       },
     },
   };
