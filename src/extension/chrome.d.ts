@@ -46,7 +46,7 @@ declare namespace chrome {
   namespace scripting {
     function executeScript<T>(injection: {
       target: { tabId: number };
-      func: () => T;
+      func: () => T | Promise<T>;
     }): Promise<{ result?: T }[]>;
   }
 

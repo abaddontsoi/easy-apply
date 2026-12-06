@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { roleFromTabTitle, sendSelectionToWritingSurface } from "./background";
 import { normalizeServerOrigin, stageFullDeskJob, stashCapturedJob, takeCapturedJob, takeDeskHandoff } from "./storage";
-import { captureActiveTabJob, isRestrictedTabUrl, parseCapturedSnapshot, splitJobTitle } from "./tab-capture";
+import { captureActiveTabJob, isRestrictedTabUrl, parseCapturedSnapshot, readApplySlideoverHtml, splitJobTitle } from "./tab-capture";
 
 const JOBSDB_TRACKED_URL =
   "https://hk.jobsdb.com/job/95780765?ref=recom-homepage&origin=showNewTab&pos=8#sol=632fc0dbdb6d21a1a39001083fd51bd17c67ac55";
@@ -151,6 +151,110 @@ describe("parseCapturedSnapshot", () => {
     });
     assert.equal(outcome.ok, false);
   });
+
+  it("reads a hidden JobsDB apply slideover after the View job description control", () => {
+    const html = `
+      <button type="button" aria-controls="view-job" aria-expanded="false"><span>View job description</span></button>
+      <div id="view-job" role="dialog" hidden aria-label="Job description">
+        <h2>Application Developer</h2>
+        <p>Harbour Cloud</p>
+        <p>Own the payments ledger, mentor four engineers, and ship the due diligence research platform used by client teams.</p>
+      </div>
+      <p>Apply now. Sign in to continue this application.</p>
+    `;
+    const read = readApplySlideoverHtml(html);
+    assert.equal(read?.opened, true);
+    assert.match(read?.text ?? "", /due diligence research platform/);
+    assert.doesNotMatch(read?.text ?? "", /Apply now/);
+
+    for (const url of [
+      "https://hk.jobsdb.com/job/95780765/apply?sol=abc123#view-job",
+      "https://th.jobsdb.com/job/95780765/apply?sol=abc123#view-job",
+    ]) {
+      const outcome = parseCapturedSnapshot({
+        url,
+        title: "Apply | Jobsdb",
+        selection: "",
+        html,
+        mainText: "Apply now. Sign in to continue this application.",
+      });
+      assert.equal(outcome.ok, true);
+      if (!outcome.ok) return;
+      assert.equal(outcome.needsStructure, true);
+      assert.equal(outcome.job.company, "");
+      assert.equal(outcome.job.role, "");
+      assert.match(outcome.job.text, /due diligence research platform/);
+      assert.doesNotMatch(outcome.job.text, /Apply now/);
+      assert.doesNotMatch(outcome.job.text, /sol=abc123/);
+      assert.doesNotMatch(outcome.sourceUrl, /#view-job/);
+      assert.match(outcome.sourceUrl, /\/job\/95780765\/apply$/);
+    }
+  });
+
+  it("reads an apply slideover that is already open without treating the click as required", () => {
+    const html = `
+      <a href="#view-job">View job description</a>
+      <div id="view-job" role="dialog">
+        <p>Own the payments ledger, mentor four engineers, and ship the due diligence research platform used by client teams.</p>
+      </div>
+    `;
+    const read = readApplySlideoverHtml(html);
+    assert.equal(read?.opened, false);
+    assert.match(read?.text ?? "", /payments ledger/);
+    const outcome = parseCapturedSnapshot({
+      url: "https://hk.jobsdb.com/job/42/apply",
+      title: "Apply",
+      selection: "",
+      html,
+      mainText: "",
+    });
+    assert.equal(outcome.ok, true);
+    if (!outcome.ok) return;
+    assert.equal(outcome.needsStructure, true);
+    assert.match(outcome.job.text, /payments ledger/);
+  });
+
+  it("does not open a hidden dialog on an apply page when the view control is absent", () => {
+    const html = `
+      <div id="view-job" role="dialog" hidden>
+        <p>Own the payments ledger, mentor four engineers, and ship the due diligence research platform used by client teams.</p>
+      </div>
+      <p>Apply now. Sign in to continue this application.</p>
+    `;
+    assert.equal(readApplySlideoverHtml(html), null);
+    const outcome = parseCapturedSnapshot({
+      url: "https://hk.jobsdb.com/job/42/apply?sol=abc#view-job",
+      title: "Apply",
+      selection: "",
+      html,
+      mainText: "Apply now. Sign in to continue this application.",
+    });
+    assert.equal(outcome.ok, true);
+    if (!outcome.ok) return;
+    assert.notEqual(outcome.needsStructure, true);
+    assert.match(outcome.job.text, /Apply now/);
+  });
+
+  it("does not treat another country's apply URL as a JobsDB slideover capture", () => {
+    const html = `
+      <button type="button">View job description</button>
+      <div id="view-job" role="dialog" hidden>
+        <p>Own the payments ledger, mentor four engineers, and ship the due diligence research platform used by client teams.</p>
+      </div>
+      <p>Apply now. Sign in to continue this application.</p>
+    `;
+    const outcome = parseCapturedSnapshot({
+      url: "https://sg.jobsdb.com/job/95780765/apply?sol=abc#view-job",
+      title: "Apply",
+      selection: "",
+      html,
+      mainText: "Apply now. Sign in to continue this application.",
+    });
+    assert.equal(outcome.ok, true);
+    if (!outcome.ok) return;
+    assert.notEqual(outcome.needsStructure, true);
+    assert.match(outcome.job.text, /Apply now/);
+  });
 });
 
 describe("captureActiveTabJob", () => {
@@ -223,6 +327,17 @@ describe("captureActiveTabJob", () => {
       if (previous === undefined) delete (globalThis as { chrome?: typeof chrome }).chrome;
       else (globalThis as { chrome?: typeof chrome }).chrome = previous;
     }
+  });
+
+  it("keeps the JobsDB slideover reader inside the function Chrome injects", () => {
+    const source = readFileSync(new URL("./tab-capture.ts", import.meta.url), "utf8");
+    const start = source.indexOf("async function readPageInTab");
+    const end = source.indexOf("\nfunction parseJobsdbDom");
+    const body = source.slice(start, end);
+    assert.ok(start >= 0 && end > start);
+    assert.match(body, /async function readApplySlideoverInPage/);
+    assert.match(body, /function findViewJobControl/);
+    assert.match(body, /function findApplySlideover/);
   });
 });
 

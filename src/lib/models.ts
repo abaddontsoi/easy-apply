@@ -3,6 +3,7 @@ import { composeStructured } from "@/lib/compose";
 import { EMPTY_KEYS, resolveModelKey, type KeySource, type ModelKeys } from "@/lib/credentials";
 import { draftIsGrounded, type DraftInput, type DraftOutput, type Length, type Provider } from "@/lib/draft";
 import { authenticateCaller } from "@/lib/session";
+import { groundJobFields, type StructuredJobFields } from "@/lib/structure-job";
 
 const GROK_MODEL = "grok-4.7";
 const GEMINI_MODEL = "gemini-3.5-flash-lite";
@@ -74,6 +75,79 @@ export async function writeWithModel(
     if (!(error instanceof ModelError) || error.code !== "bad_response") throw error;
   }
   return completeOnce(input, key, system, `${userText}\n\n${RETRY_HINT}`);
+}
+
+const STRUCTURE_SYSTEM = `You extract three fields from a job posting.
+Use only words that appear in the source text. Do not infer, translate, or add requirements, employers, titles, or skills.
+company is the hiring company's name copied from the text, or an empty string if the text does not name one.
+role is the job title copied from the text, or an empty string if the text does not name one.
+description is the job description copied from the text, not a summary and not a new list of requirements. If the text has no job description, use an empty string.
+Return one JSON object with keys company, role, and description. No markdown.`;
+
+const STRUCTURE_RETRY =
+  "The previous reply was unusable. Return one JSON object with keys company, role, and description.";
+
+export async function structureJobWithModel(
+  text: string,
+  provider: Provider,
+  keys: ModelKeys = EMPTY_KEYS,
+): Promise<StructuredJobFields> {
+  await authenticateCaller();
+  const key = resolveModelKey(provider, keys).value;
+  if (!key) throw new ModelError("unauthorized");
+  const userText = ["Source text:", '"""', text.slice(0, 20_000), '"""'].join("\n");
+  try {
+    return await structureOnce(text, provider, key, userText);
+  } catch (error) {
+    if (!(error instanceof ModelError) || error.code !== "bad_response") throw error;
+  }
+  return structureOnce(text, provider, key, `${userText}\n\n${STRUCTURE_RETRY}`);
+}
+
+async function structureOnce(
+  source: string,
+  provider: Provider,
+  key: string,
+  userText: string,
+): Promise<StructuredJobFields> {
+  const payload =
+    provider === "grok"
+      ? await postJson(
+          GROK_ENDPOINT,
+          {
+            authorization: `Bearer ${key}`,
+            "content-type": "application/json",
+          },
+          {
+            model: GROK_MODEL,
+            temperature: 0,
+            max_tokens: 4000,
+            messages: [
+              { role: "system", content: STRUCTURE_SYSTEM },
+              { role: "user", content: userText },
+            ],
+          },
+        )
+      : await postJson(
+          GEMINI_ENDPOINT,
+          {
+            "content-type": "application/json",
+            "x-goog-api-key": key,
+          },
+          {
+            systemInstruction: { parts: [{ text: STRUCTURE_SYSTEM }] },
+            contents: [{ role: "user", parts: [{ text: userText }] }],
+            generationConfig: {
+              temperature: 0,
+              maxOutputTokens: 4000,
+              responseMimeType: "application/json",
+            },
+          },
+        );
+  const reply = provider === "grok" ? readChatContent(payload) : readGeminiContent(payload);
+  const parsed = parseModelJson(reply);
+  if (!parsed) throw new ModelError("bad_response");
+  return groundJobFields(source, parsed);
 }
 
 export function fallbackNotice(

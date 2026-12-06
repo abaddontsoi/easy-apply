@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ExtensionGate, ServerOriginForm, type ReadySession } from "@/extension/extension-gate";
 import { triggerExtensionRefresh } from "@/extension/api-bridge";
 import { CAPTURED_JOB_STORAGE_KEY, stageFullDeskJob, takeCapturedJob } from "@/extension/storage";
+import { structureCapturedJob } from "@/extension/structure-capture";
 import { captureActiveTabJob } from "@/extension/tab-capture";
 import type { DraftOutput, Format, Language, Length, Provider, Tone } from "@/lib/draft";
 import { matchingKeywords } from "@/lib/keywords";
@@ -128,7 +129,7 @@ function SidePanelDesk({ session }: { session: ReadySession }) {
     setCaptureNote("");
     setCapturing(true);
     try {
-      const outcome = await captureActiveTabJob();
+      const outcome = await structureCapturedJob(await captureActiveTabJob(), provider);
       if (!outcome.ok) {
         setError(outcome.error);
         return;

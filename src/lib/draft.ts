@@ -213,9 +213,21 @@ const SALUTATION = new Set([
 ]);
 
 /**
+ * Ordinary words a letter may capitalize only because they open a sentence.
+ * Names, tools, and employers stay out of this set so a sentence that starts
+ * with one of them is still checked against the résumé.
+ */
+const ORDINARY_OPENER = new Set(
+  `the and for with from this that these those there here they their them then than also but not yet nor you your our his her she him its was were are been being have has had can may must will shall should would could might did does done into onto upon over under about after before during while since until because although though however therefore thus hence meanwhile instead rather still already often usually typically generally specifically notably recently earlier later finally first second third next last now today together another further furthermore moreover besides additionally previously currently overall regarding throughout within across beyond between among around through without against toward towards inside outside above below alongside using having given based following working looking hoping happy glad pleased welcome ready open able available interested confident best kind yours warmly cheers respectfully cordially hope feel free let wish want wanted like just even only such some any all each both one two three many most more several other others same very much well back out off new old own per via plus including include experience background relevant related prior previous current recent contact led managed ran built cut kept coordinated designed shipped owned reduced launched wrote created supported partnered introduced improved delivered established trained hired analyzed analysed drove grew defined scoped planned hosted edited reviewed negotiated migrated automated documented measured tracked reported presented mentored onboarded implemented deployed maintained researched conducted facilitated organized organised prepared produced published handled resolved investigated`.split(
+    /\s+/,
+  ),
+);
+
+/**
  * A draft is grounded when every cited fact is copied from the résumé,
  * and every proper noun in the letter or email already appears there
  * or in the role being applied for.
+ * A capitalized ordinary word at the start of a sentence is not a proper noun.
  */
 export function draftIsGrounded(
   resume: string,
@@ -242,7 +254,26 @@ function normalizeMatch(text: string): string {
 }
 
 function properNouns(prose: string): string[] {
-  return prose.match(/\b[A-Z][A-Za-z0-9+.#-]{2,}\b/g) ?? [];
+  const tokens: string[] = [];
+  for (const match of prose.matchAll(/\b[A-Z][A-Za-z0-9+.#-]{2,}\b/g)) {
+    const token = match[0];
+    if (!token || isOrdinaryOpener(prose, match.index ?? 0, token)) continue;
+    tokens.push(token);
+  }
+  return tokens;
+}
+
+function isOrdinaryOpener(prose: string, index: number, token: string): boolean {
+  if (!ORDINARY_OPENER.has(token.toLowerCase())) return false;
+  if (/[A-Z]/.test(token.slice(1))) return false;
+  return isSentenceInitial(prose, index);
+}
+
+function isSentenceInitial(prose: string, index: number): boolean {
+  let cursor = index;
+  while (cursor > 0 && /[ \t"'“”‘’«»]/.test(prose[cursor - 1] ?? "")) cursor -= 1;
+  if (cursor === 0) return true;
+  return /[.!?。！？\n:：,，;；—–]/.test(prose[cursor - 1] ?? "");
 }
 
 function textHasToken(haystack: string, token: string): boolean {

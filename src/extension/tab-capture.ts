@@ -7,10 +7,12 @@ export type PageSnapshot = {
   selection: string;
   html: string;
   mainText: string;
+  /** Text read from the apply-page description panel after one click, when that panel exists. */
+  slideoverText?: string;
 };
 
 export type CaptureOutcome =
-  | { ok: true; job: SelectedJob; sourceUrl: string }
+  | { ok: true; job: SelectedJob; sourceUrl: string; needsStructure?: boolean }
   | { ok: false; error: string };
 
 const RESTRICTED_SCHEME = /^(chrome|chrome-extension|devtools|edge|about|view-source):/i;
@@ -41,7 +43,24 @@ export function parseCapturedSnapshot(snapshot: PageSnapshot): CaptureOutcome {
     };
   }
 
-  if (isJobsdbHost(cleanUrl) && !isJobsdbDetailPath(cleanUrl) && selected.length < 40) {
+  if (isJobsdbHost(cleanUrl) && isJobsdbApplyPath(cleanUrl)) {
+    const slideover =
+      normalizeMultiline(snapshot.slideoverText ?? "") || readApplySlideoverHtml(snapshot.html)?.text || "";
+    if (slideover.length >= 40) {
+      return {
+        ok: true,
+        sourceUrl: cleanUrl,
+        needsStructure: true,
+        job: {
+          company: "",
+          role: "",
+          text: slideover.slice(0, 20_000),
+        },
+      };
+    }
+  }
+
+  if (isJobsdbHost(cleanUrl) && !isJobsdbDetailPath(cleanUrl) && !isJobsdbApplyPath(cleanUrl) && selected.length < 40) {
     return {
       ok: false,
       error: "這個分頁讀不到足夠長的職缺說明。請先在頁面上選取職缺文字，再按一次擷取。",
@@ -177,6 +196,14 @@ function isJobsdbDetailPath(url: string): boolean {
   }
 }
 
+function isJobsdbApplyPath(url: string): boolean {
+  try {
+    return /^\/job\/\d+\/apply\/?$/.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
 function originPatternFor(rawUrl: string | undefined): string | null {
   if (!rawUrl) return null;
   try {
@@ -188,8 +215,69 @@ function originPatternFor(rawUrl: string | undefined): string | null {
   }
 }
 
-/** Self-contained function serialized into the active tab's isolated world. Do not reference outer imports. */
-function readPageInTab(): PageSnapshot {
+/**
+ * Self-contained function serialized into the active tab's isolated world.
+ * Helpers stay inside this function so Chrome injects them with it.
+ */
+async function readPageInTab(): Promise<PageSnapshot> {
+  /** One click on "View job description", then read. No retry loop. */
+  async function readApplySlideoverInPage(): Promise<string> {
+    const host = window.location.hostname;
+    if (host !== "hk.jobsdb.com" && host !== "th.jobsdb.com") return "";
+    if (!/^\/job\/\d+\/apply\/?$/.test(window.location.pathname)) return "";
+    const control = findViewJobControl();
+    let panel = findApplySlideover(control);
+    if (panel && panelIsShown(panel)) return clipSlideover(panel);
+    if (!control) return "";
+    control.click();
+    await new Promise<void>((resolve) => {
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => resolve());
+      else resolve();
+    });
+    panel = findApplySlideover(control);
+    return panel ? clipSlideover(panel) : "";
+  }
+
+  function findViewJobControl(): HTMLElement | null {
+    const nodes = document.querySelectorAll("button, a, [role='button']");
+    for (const node of nodes) {
+      if (!(node instanceof HTMLElement)) continue;
+      const aria = (node.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+      const text = (node.innerText || node.textContent || "").replace(/\s+/g, " ").trim();
+      if ((aria || text).toLowerCase() === "view job description") return node;
+    }
+    return null;
+  }
+
+  function findApplySlideover(control: HTMLElement | null): HTMLElement | null {
+    const pointed = control ? document.getElementById(controlTargetId(control)) : null;
+    if (pointed instanceof HTMLElement) return pointed;
+    const byHash = document.getElementById("view-job");
+    if (byHash instanceof HTMLElement) return byHash;
+    const dialog = document.querySelector("[role='dialog']");
+    return dialog instanceof HTMLElement ? dialog : null;
+  }
+
+  function controlTargetId(control: HTMLElement): string {
+    const aria = control.getAttribute("aria-controls") || "";
+    if (aria.trim()) return aria.trim().split(/\s+/)[0] ?? "";
+    const href = control.getAttribute("href") || "";
+    return href.startsWith("#") ? href.slice(1) : "";
+  }
+
+  function panelIsShown(panel: HTMLElement): boolean {
+    if (panel.hasAttribute("hidden")) return false;
+    if (panel.getAttribute("aria-hidden") === "true") return false;
+    const style = window.getComputedStyle(panel);
+    if (style.display === "none" || style.visibility === "hidden") return false;
+    return panel.getClientRects().length > 0;
+  }
+
+  function clipSlideover(panel: HTMLElement): string {
+    return (panel.innerText || panel.textContent || "").trim().slice(0, 20_000);
+  }
+
+  const slideoverText = await readApplySlideoverInPage();
   const main = document.querySelector(
     '[data-automation="jobAdDetails"], #job-details, .jobs-description__content, #app_body, main, article, [role="main"]',
   ) as HTMLElement | null;
@@ -198,7 +286,8 @@ function readPageInTab(): PageSnapshot {
     title: document.title || "",
     selection: String(window.getSelection ? window.getSelection() : ""),
     html: document.documentElement ? document.documentElement.outerHTML.slice(0, 1_500_000) : "",
-    mainText: (main?.innerText || document.body?.innerText || "").slice(0, 20_000),
+    mainText: (slideoverText || main?.innerText || document.body?.innerText || "").slice(0, 20_000),
+    slideoverText,
   };
 }
 
@@ -349,4 +438,116 @@ function decodeBasicEntities(value: string): string {
 
 function asObj(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+const VIEW_JOB_LABEL = "view job description";
+
+/** Static stand-in for the in-page click: a hidden panel is read once the view control is present. */
+export function readApplySlideoverHtml(html: string): { text: string; opened: boolean } | null {
+  const control = findViewJobControlHtml(html);
+  const pointed = control?.controlsId ? regionById(html, control.controlsId) : null;
+  const slide = pointed ?? regionById(html, "view-job") ?? regionByRole(html, "dialog");
+  if (!slide) return null;
+  const text = stripHtml(slide.inner);
+  if (text.length < 40) return null;
+  if (!tagIsHidden(slide.openTag)) return { text, opened: false };
+  if (!control) return null;
+  return { text, opened: true };
+}
+
+function findViewJobControlHtml(html: string): { controlsId: string } | null {
+  const indexes = openIndexes(html, /<(?:button|a)\b/gi);
+  for (const marker of html.matchAll(/\brole\s*=\s*["']button["']/gi)) {
+    if (marker.index == null) continue;
+    const open = html.lastIndexOf("<", marker.index);
+    if (open >= 0) indexes.push(open);
+  }
+  for (const open of indexes) {
+    const region = extractRegion(html, open);
+    if (!region) continue;
+    if (elementLabel(region.openTag, region.inner) !== VIEW_JOB_LABEL) continue;
+    return { controlsId: controlsId(region.openTag) };
+  }
+  return null;
+}
+
+function elementLabel(openTag: string, inner: string): string {
+  const aria = /aria-label\s*=\s*["']([^"']*)["']/i.exec(openTag)?.[1] ?? "";
+  const text = stripHtml(inner);
+  return (aria || text).replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function controlsId(openTag: string): string {
+  const aria = /aria-controls\s*=\s*["']([^"']+)["']/i.exec(openTag)?.[1] ?? "";
+  if (aria.trim()) return aria.trim().split(/\s+/)[0] ?? "";
+  const href = /href\s*=\s*["']#([^"']+)["']/i.exec(openTag)?.[1] ?? "";
+  return href;
+}
+
+function regionById(html: string, id: string): { openTag: string; inner: string } | null {
+  if (!id) return null;
+  const needle = new RegExp(`\\bid\\s*=\\s*["']${escapeRegExp(id)}["']`, "i");
+  const match = needle.exec(html);
+  if (!match || match.index == null) return null;
+  const open = html.lastIndexOf("<", match.index);
+  if (open < 0) return null;
+  const openEnd = html.indexOf(">", open);
+  if (openEnd < match.index) return null;
+  return extractRegion(html, open);
+}
+
+function regionByRole(html: string, role: string): { openTag: string; inner: string } | null {
+  const needle = new RegExp(`\\brole\\s*=\\s*["']${escapeRegExp(role)}["']`, "i");
+  const match = needle.exec(html);
+  if (!match || match.index == null) return null;
+  const open = html.lastIndexOf("<", match.index);
+  if (open < 0) return null;
+  const openEnd = html.indexOf(">", open);
+  if (openEnd < match.index) return null;
+  return extractRegion(html, open);
+}
+
+function openIndexes(html: string, pattern: RegExp): number[] {
+  const indexes: number[] = [];
+  for (const match of html.matchAll(pattern)) {
+    if (match.index != null) indexes.push(match.index);
+  }
+  return indexes;
+}
+
+function extractRegion(html: string, open: number): { openTag: string; inner: string } | null {
+  if (html[open] !== "<") return null;
+  const tag = html.slice(open + 1).match(/^[A-Za-z0-9]+/)?.[0]?.toLowerCase();
+  if (!tag) return null;
+  const openEnd = html.indexOf(">", open);
+  if (openEnd < 0) return null;
+  const openTag = html.slice(open, openEnd + 1);
+  if (openTag.endsWith("/>")) return { openTag, inner: "" };
+  const start = openEnd + 1;
+  const pattern = new RegExp(`<(/?)${tag}(?=[\\s>/])`, "gi");
+  pattern.lastIndex = start;
+  let depth = 1;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(html))) {
+    const end = html.indexOf(">", match.index);
+    if (end < 0) return null;
+    if (!html.slice(match.index, end + 1).endsWith("/>")) {
+      depth += match[1] === "/" ? -1 : 1;
+    }
+    if (depth === 0) return { openTag, inner: html.slice(start, match.index) };
+    pattern.lastIndex = end + 1;
+  }
+  return null;
+}
+
+function tagIsHidden(openTag: string): boolean {
+  if (/(?:^|\s)hidden(?:\s|=|>|$)/i.test(openTag)) return true;
+  if (/aria-hidden\s*=\s*["']true["']/i.test(openTag)) return true;
+  if (/display\s*:\s*none/i.test(openTag)) return true;
+  if (/visibility\s*:\s*hidden/i.test(openTag)) return true;
+  return false;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
