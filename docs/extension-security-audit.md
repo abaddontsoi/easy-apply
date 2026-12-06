@@ -1,8 +1,10 @@
 # 函箋擴充功能轉換安全審查
 
-範圍是 Antigravity 把函箋改成 Chrome 擴充功能時，已經寫進工作區的登入、session、CORS 與擴充功能客戶端。這份只記錄用實際執行證明過的問題。沒有改產品程式，也沒有寫滲透步驟。
+狀態：文件記載的問題已於 2026-12-06 完成。
 
-同一棵樹上較早的 API 問題仍記在 `docs/security-audit.md`：模型稿未核對履歷就入庫、登入把未確認帳號和錯誤密碼分成兩種回應、被拒絕的撰寫占用八次額度。這次轉換沒有修掉它們。
+範圍是 Antigravity 把函箋改成 Chrome 擴充功能時，已經寫進工作區的登入、session、CORS 與擴充功能客戶端。這份記錄用實際執行證明過的問題。沒有寫滲透步驟。
+
+同一棵樹上較早的 API 問題記在 `docs/security-audit.md`（模型稿未核對履歷就入庫、登入把未確認帳號和錯誤密碼分成兩種回應、被拒絕的撰寫占用八次額度）。這三項已於 2026-12-06 在 API 審查文件標成完成。
 
 ## Intent
 
@@ -10,7 +12,9 @@
 
 ## Findings
 
-### ~~未設定 Supabase 時，匿名 session 露出模型金鑰~~（已緩解）
+### 未設定 Supabase 時，匿名 session 露出模型金鑰（已完成，2026-12-06）
+
+已完成：`src/app/api/auth/session/route.ts` 未設定時只回 `configured` / `authenticated` / `issues`，不再呼叫 `providerStatus()`。`isExtensionOrigin`（`src/lib/http.ts`）只接受釘選的 extension id，或符合 `/^[a-p]{32}$/` 的 `CHROME_EXTENSION_ID`。`src/middleware.ts` 的擴充功能 CORS 不設 `Access-Control-Allow-Credentials`。
 
 曾證實：`GET /api/auth/session` 在未設定時回 `providers.grok`，且任意 `chrome-extension://`（32 個 `a`–`p`）都會拿到 `Access-Control-Allow-Origin`。
 
@@ -29,19 +33,33 @@ allow_credentials=
 allow_origin=null
 ```
 
-`session/route.ts` 未設定時只回 `configured` / `authenticated` / `issues`，不再呼叫 `providerStatus()`。`isExtensionOrigin` 只接受 `EXTENSION_ID`（或 `CHROME_EXTENSION_ID` 環境變數）；假 extension id 的 Origin 不再拿到 CORS。部署時應以環境變數對齊實際上架 id。
+部署時應以環境變數對齊實際上架 id。
 
-### ~~擴充 `api-bridge` 同一請求連續兩次 POST refresh~~（已緩解）
+### 擴充 `api-bridge` 同一請求連續兩次 POST refresh（已完成，2026-12-06）
 
-曾證實 proactive refresh 後若仍 401 會再 POST refresh 一次（`refreshPosts === 2`）。
+已完成：`src/extension/api-bridge.ts` 若已 proactive refresh 且回應仍 401，改為 `clearAuthTokens()`，不再第二次 refresh。
 
-現行 `api-bridge.ts`：若已 proactive refresh 且回應仍 401，改為 `clearAuthTokens()`，不再第二次 refresh。同一探針現為 `refreshPosts === 1`（探針仍寫在 `/tmp/ext-bridge-double.test.ts`，預期需與現行行為一致）。
+曾證實 proactive refresh 後若仍 401 會再 POST refresh 一次（`refreshPosts === 2`）。同一探針現為 `refreshPosts === 1`（探針仍寫在 `/tmp/ext-bridge-double.test.ts`，預期需與現行行為一致）。
+
+### 連字號把職稱切開，職缺說明變成網址（已完成，2026-12-06）
+
+已完成：`splitJobTitle`（`src/extension/tab-capture.ts`）與 `roleFromTabTitle`（`src/extension/background.ts`）不再把連字號 `-` 當成分隔。`Senior Engineer - Platform | Acme` 仍可依 `|` 分開公司。連字號後面的網址不會被拆成公司或職缺說明。
+
+### `sidePanel.open` 拒絕時沒有退回書桌（已完成，2026-12-06）
+
+已完成：`sendSelectionToWritingSurface`（`src/extension/background.ts`）。`chrome.sidePanel.open` 存在但拒絕時改開完整書桌，並把選取的職缺交給該分頁。
+
+### 側欄先拿走要交給完整書桌的職缺（已完成，2026-12-06）
+
+已完成：`stageFullDeskJob` / `takeDeskHandoff`（`src/extension/storage.ts`）。側欄寫入交接鍵，`takeCapturedJob` 只讀收件匣。新開的書桌分頁在 `src/extension/desk-app.tsx` 掛載時讀取交接的職缺。
 
 ## 客戶端完整性
 
-### ~~`desk` + `selected-job` 的 microtask clear 競態~~（已緩解）
+### `desk` + `selected-job` 的 microtask clear 競態（已完成，2026-12-06）
 
-舊行為是 `queueMicrotask(() => clearSelectedJob())`：連續兩次 `storeSelectedJob` 後，較早的延遲清除會清掉較新的 pending。現行 `desk.tsx` 改為同步 `consumeSelectedJob()`（取出後立刻清除）。
+已完成：`src/components/desk.tsx` 改為同步 `consumeSelectedJob()`（取出後立刻清除）。
+
+舊行為是 `queueMicrotask(() => clearSelectedJob())`：連續兩次 `storeSelectedJob` 後，較早的延遲清除會清掉較新的 pending。
 
 重跑：
 
@@ -51,9 +69,9 @@ NODE_PATH=/Users/abaddon/easy-apply/node_modules npx tsx --tsconfig tsconfig.jso
 
 連續套用 RoleA、RoleB 後，兩次都進 `applied`，其後 `peekSelectedJob()` 與再一次 `consumeSelectedJob()` 都是 `null`。較早的取出不會清掉尚未套用的較新職缺。
 
-### ~~並行 `takeCapturedJob` 可各得一份相同職缺~~（已緩解）
+### 並行 `takeCapturedJob` 可各得一份相同職缺（已完成，2026-12-06）
 
-`takeCapturedJob` 有 in-flight 鎖：第二個並行呼叫等到第一次結束後回 `null`。`src/extension/tab-capture.test.ts` 斷言 `Promise.all` 的第二個結果是 `null`，該測試通過。
+已完成：`takeCapturedJob`（`src/extension/storage.ts`）有 in-flight 鎖：第二個並行呼叫等到第一次結束後回 `null`。`src/extension/tab-capture.test.ts` 斷言 `Promise.all` 的第二個結果是 `null`，該測試通過。
 
 ### `navigation-shim` 非白名單 `href` 一律回首頁
 

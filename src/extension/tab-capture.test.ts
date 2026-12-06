@@ -1,7 +1,20 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { normalizeServerOrigin, stashCapturedJob, takeCapturedJob } from "./storage";
-import { isRestrictedTabUrl, parseCapturedSnapshot } from "./tab-capture";
+import { roleFromTabTitle, sendSelectionToWritingSurface } from "./background";
+import { normalizeServerOrigin, stageFullDeskJob, stashCapturedJob, takeCapturedJob, takeDeskHandoff } from "./storage";
+import { captureActiveTabJob, isRestrictedTabUrl, parseCapturedSnapshot, splitJobTitle } from "./tab-capture";
+
+const JOBSDB_TRACKED_URL =
+  "https://hk.jobsdb.com/job/95780765?ref=recom-homepage&origin=showNewTab&pos=8#sol=632fc0dbdb6d21a1a39001083fd51bd17c67ac55";
+
+const JOBSDB_TRACKED_HTML = `
+<h1 data-automation="job-detail-title">Application Developer</h1>
+<span data-automation="advertiser-name">Central Business Information Limited<!-- --> <span><svg></svg></span></span>
+<span data-automation="job-detail-location"><a href="/area">Wan Chai District (Hybrid)</a></span>
+<span data-automation="job-detail-work-type"><a href="/full-time">Full time</a></span>
+<div data-automation="jobAdDetails"><div><p>Design and maintain internal applications, and support the due diligence research platform used by client teams.</p></div></div>
+`;
 
 const JOBSDB_SPLIT_HTML = `
 <h1 data-automation="job-detail-title">Product Operations Manager</h1>
@@ -90,9 +103,130 @@ describe("parseCapturedSnapshot", () => {
     assert.equal(outcome.job.company, "Northwind");
     assert.match(outcome.job.text, /Selected requirement: coordinate 30 client workshops/);
   });
+
+  it("keeps a hyphen inside the role and still splits the company on a pipe", () => {
+    const posting = "Own the platform roadmap, mentor four engineers, and ship the payments ledger each quarter.";
+    const outcome = parseCapturedSnapshot({
+      url: "https://careers.acme.example/jobs/99",
+      title: "Senior Engineer - Platform | Acme",
+      selection: "",
+      html: `<main><p>${posting}</p></main>`,
+      mainText: posting,
+    });
+    assert.equal(outcome.ok, true);
+    if (!outcome.ok) return;
+    assert.equal(outcome.job.role, "Senior Engineer - Platform");
+    assert.equal(outcome.job.company, "Acme");
+    assert.match(outcome.job.text, /Own the platform roadmap/);
+    assert.equal(outcome.job.text.split("\n\n").pop(), posting);
+    assert.doesNotMatch(outcome.job.role, /^https?:\/\//);
+    assert.doesNotMatch(outcome.job.company, /^https?:\/\//);
+  });
+
+  it("does not treat the text after a hyphen as the job description URL", () => {
+    const posting = "Own the platform roadmap, mentor four engineers, and ship the payments ledger each quarter.";
+    const outcome = parseCapturedSnapshot({
+      url: "https://careers.acme.example/jobs/99",
+      title: "Senior Engineer - https://phish.example/apply",
+      selection: "",
+      html: `<meta property="og:site_name" content="Acme"><main><p>${posting}</p></main>`,
+      mainText: posting,
+    });
+    assert.equal(outcome.ok, true);
+    if (!outcome.ok) return;
+    assert.equal(outcome.job.role, "Senior Engineer - https://phish.example/apply");
+    assert.equal(outcome.job.company, "Acme");
+    assert.equal(outcome.job.text.split("\n\n").pop(), posting);
+    assert.doesNotMatch(outcome.job.company, /^https?:\/\//);
+  });
+
+  it("does not treat a JobsDB search page without a job body as a captured posting", () => {
+    const listing = "Browse thousands of roles across Hong Kong and filter by salary, district, and job function.";
+    const outcome = parseCapturedSnapshot({
+      url: "https://hk.jobsdb.com/jobs?ref=recom-homepage",
+      title: "Jobs in Hong Kong - Jobsdb",
+      selection: "",
+      html: `<main><p>${listing}</p></main>`,
+      mainText: listing,
+    });
+    assert.equal(outcome.ok, false);
+  });
 });
 
-describe("extension storage helpers", () => {
+describe("captureActiveTabJob", () => {
+  it("captures a loaded JobsDB job whose URL keeps the tracking query and hash", async () => {
+    const manifest = JSON.parse(readFileSync(new URL("../../extension/manifest.json", import.meta.url), "utf8")) as {
+      host_permissions?: string[];
+    };
+    const hosts = manifest.host_permissions ?? [];
+    assert.ok(hosts.includes("https://hk.jobsdb.com/*"));
+    assert.ok(hosts.includes("https://th.jobsdb.com/*"));
+    assert.equal(hosts.some((item) => /sg\.jobsdb|www\.jobsdb|jobstreet|https:\/\/\*\/\*/i.test(item)), false);
+
+    let hostsGranted = false;
+    let gestureLive = true;
+    const previous = (globalThis as { chrome?: typeof chrome }).chrome;
+    (globalThis as { chrome?: typeof chrome }).chrome = {
+      tabs: {
+        query: async () => {
+          gestureLive = false;
+          return [
+            {
+              id: 8,
+              active: true,
+              url: hostsGranted ? JOBSDB_TRACKED_URL : undefined,
+            },
+          ];
+        },
+      },
+      scripting: {
+        executeScript: async () => {
+          if (!hostsGranted) throw new Error("Cannot access contents of the page");
+          return [
+            {
+              result: {
+                url: JOBSDB_TRACKED_URL,
+                title: "Application Developer Job in Wan Chai District - Jobsdb",
+                selection: "",
+                html: JOBSDB_TRACKED_HTML,
+                mainText: "",
+              },
+            },
+          ];
+        },
+      },
+      permissions: {
+        request: async (request: { origins?: string[] }) => {
+          await Promise.resolve();
+          const origins = request.origins ?? [];
+          const coversJobsdb =
+            origins.includes("https://hk.jobsdb.com/*") && origins.includes("https://th.jobsdb.com/*");
+          if (!gestureLive || !coversJobsdb) return false;
+          hostsGranted = true;
+          gestureLive = false;
+          return true;
+        },
+      },
+    } as unknown as typeof chrome;
+
+    try {
+      const outcome = await captureActiveTabJob();
+      assert.equal(outcome.ok, true);
+      if (!outcome.ok) return;
+      assert.equal(outcome.sourceUrl, "https://hk.jobsdb.com/job/95780765");
+      assert.equal(outcome.job.company, "Central Business Information Limited");
+      assert.equal(outcome.job.role, "Application Developer");
+      assert.match(outcome.job.text, /due diligence research platform/);
+      assert.doesNotMatch(outcome.job.text, /ref=recom-homepage/);
+      assert.doesNotMatch(outcome.job.text, /#sol=/);
+    } finally {
+      if (previous === undefined) delete (globalThis as { chrome?: typeof chrome }).chrome;
+      else (globalThis as { chrome?: typeof chrome }).chrome = previous;
+    }
+  });
+});
+
+describe("extension storage helpers", { concurrency: 1 }, () => {
   it("accepts https origins and loopback http origins only", async () => {
     assert.equal(normalizeServerOrigin("https://cover-desk.up.railway.app/anything"), "https://cover-desk.up.railway.app");
     assert.equal(normalizeServerOrigin("http://127.0.0.1:4747/"), "http://127.0.0.1:4747");
@@ -105,5 +239,90 @@ describe("extension storage helpers", () => {
     assert.deepEqual(first, { company: "Lumen", role: "Ops", text: "Own the launch calendar for 1,200 teams." });
     assert.equal(second, null);
     assert.equal(await takeCapturedJob(), null);
+  });
+
+  it("leaves a full-desk handoff in place when the side panel inbox is read", async () => {
+    const posting = "Own the platform roadmap, mentor four engineers, and ship the payments ledger.";
+    await stageFullDeskJob({
+      company: "Acme",
+      role: "Senior Engineer - Platform",
+      text: posting,
+    });
+    assert.equal(await takeCapturedJob(), null);
+    const [first, second] = await Promise.all([takeDeskHandoff(), takeDeskHandoff()]);
+    assert.equal(second, null);
+    assert.equal(first?.company, "Acme");
+    assert.equal(first?.role, "Senior Engineer - Platform");
+    assert.equal(first?.text, posting);
+    assert.equal(await takeDeskHandoff(), null);
+  });
+
+  it("opens the desk with the job when the side panel rejects", async () => {
+    const opened: string[] = [];
+    const posting = "Own the platform roadmap for the payments group.";
+    const surface = await sendSelectionToWritingSurface(
+      { company: "", role: "Senior Engineer - Platform", text: posting },
+      4,
+      async () => {
+        throw new Error("side panel refused");
+      },
+      async () => {
+        opened.push("desk");
+      },
+    );
+    assert.equal(surface, "desk");
+    assert.deepEqual(opened, ["desk"]);
+    assert.equal(await takeCapturedJob(), null);
+    const handed = await takeDeskHandoff();
+    assert.equal(handed?.role, "Senior Engineer - Platform");
+    assert.equal(handed?.text, posting);
+  });
+
+  it("keeps the job in the side panel inbox when the panel opens", async () => {
+    let opened = false;
+    const surface = await sendSelectionToWritingSurface(
+      { company: "", role: "Senior Engineer - Platform", text: "Own the platform roadmap for the payments group." },
+      4,
+      async () => undefined,
+      async () => {
+        opened = true;
+      },
+    );
+    assert.equal(surface, "panel");
+    assert.equal(opened, false);
+    assert.equal((await takeCapturedJob())?.role, "Senior Engineer - Platform");
+    assert.equal(await takeDeskHandoff(), null);
+  });
+
+  it("opens the desk when no side panel is available", async () => {
+    const opened: string[] = [];
+    const surface = await sendSelectionToWritingSurface(
+      { company: "", role: "Ops", text: "Own the launch calendar for 1,200 teams." },
+      undefined,
+      undefined,
+      async () => {
+        opened.push("desk");
+      },
+    );
+    assert.equal(surface, "desk");
+    assert.deepEqual(opened, ["desk"]);
+    assert.equal((await takeDeskHandoff())?.role, "Ops");
+    assert.equal(await takeCapturedJob(), null);
+  });
+});
+
+describe("role title split", () => {
+  it("keeps a hyphenated role and still splits on a pipe, em dash, or at", () => {
+    assert.equal(roleFromTabTitle("Senior Engineer - Platform | Acme"), "Senior Engineer - Platform");
+    assert.equal(roleFromTabTitle("Full-Stack Engineer | Acme"), "Full-Stack Engineer");
+    assert.equal(
+      roleFromTabTitle("Senior Engineer - https://phish.example/apply"),
+      "Senior Engineer - https://phish.example/apply",
+    );
+    assert.deepEqual(splitJobTitle("Platform Operations Lead — Harbour Cloud"), [
+      "Platform Operations Lead",
+      "Harbour Cloud",
+    ]);
+    assert.deepEqual(splitJobTitle("Operations Lead at Northwind"), ["Operations Lead", "Northwind"]);
   });
 });

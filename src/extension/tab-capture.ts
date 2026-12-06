@@ -41,6 +41,13 @@ export function parseCapturedSnapshot(snapshot: PageSnapshot): CaptureOutcome {
     };
   }
 
+  if (isJobsdbHost(cleanUrl) && !isJobsdbDetailPath(cleanUrl) && selected.length < 40) {
+    return {
+      ok: false,
+      error: "這個分頁讀不到足夠長的職缺說明。請先在頁面上選取職缺文字，再按一次擷取。",
+    };
+  }
+
   const ld = parseLdJobPosting(snapshot.html);
   const domMeta = parseCommonJobMeta(snapshot.html, snapshot.title);
   const role = (ld?.role || domMeta.role).slice(0, 120);
@@ -89,10 +96,23 @@ export function parseCapturedSnapshot(snapshot: PageSnapshot): CaptureOutcome {
   };
 }
 
+/** Same hosts as parseJobsdbLink. Requested before any await so the click can still grant them. */
+const JOBSDB_HOST_ORIGINS = ["https://hk.jobsdb.com/*", "https://th.jobsdb.com/*"];
+
 export async function captureActiveTabJob(): Promise<CaptureOutcome> {
   if (typeof chrome === "undefined" || !chrome.tabs || !chrome.scripting) {
     return { ok: false, error: "目前不在 Chrome 擴充功能環境。" };
   }
+
+  let access: Promise<boolean> = Promise.resolve(false);
+  try {
+    if (chrome.permissions?.request) {
+      access = Promise.resolve(chrome.permissions.request({ origins: [...JOBSDB_HOST_ORIGINS] })).catch(() => false);
+    }
+  } catch {
+    access = Promise.resolve(false);
+  }
+  await access;
 
   const activeTabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   let target = activeTabs.find((tab) => tab.id != null && !isRestrictedTabUrl(tab.url));
@@ -137,6 +157,23 @@ export async function captureActiveTabJob(): Promise<CaptureOutcome> {
       ok: false,
       error: "Chrome 尚未授權讀取這個分頁。請在職缺分頁按一下工具列的「函」圖示，或允許讀取該網站後再擷取。",
     };
+  }
+}
+
+function isJobsdbHost(url: string): boolean {
+  try {
+    const host = new URL(url).hostname;
+    return host === "hk.jobsdb.com" || host === "th.jobsdb.com";
+  } catch {
+    return false;
+  }
+}
+
+function isJobsdbDetailPath(url: string): boolean {
+  try {
+    return /^\/job\/\d+\/?$/.test(new URL(url).pathname);
+  } catch {
+    return false;
   }
 }
 
@@ -226,6 +263,16 @@ function findPostingNode(value: unknown): Record<string, unknown> | null {
   return null;
 }
 
+/** Separators between a role and a company. Hyphens stay inside the role. */
+const JOB_TITLE_SEPARATOR = /\s*(?:\||—|–|·| at | @ )\s*/i;
+
+export function splitJobTitle(title: string): string[] {
+  return title
+    .split(JOB_TITLE_SEPARATOR)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
 function parseCommonJobMeta(html: string, pageTitle: string): { role: string; company: string } {
   const h1 = oneLine(stripHtml(firstMatch(html, /<h1[^>]*>([\s\S]*?)<\/h1>/i)));
   const ogSite = oneLine(
@@ -234,10 +281,7 @@ function parseCommonJobMeta(html: string, pageTitle: string): { role: string; co
         firstMatch(html, /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:site_name["']/i),
     ),
   );
-  const titleParts = pageTitle
-    .split(/\s*(?:\||—|–|-|·| at | @ )\s*/i)
-    .map((part) => part.trim())
-    .filter(Boolean);
+  const titleParts = splitJobTitle(pageTitle);
   const role = h1 || titleParts[0] || "";
   const rawCompany =
     titleParts.length >= 2 && !isBoardBrand(titleParts[1] ?? "") ? (titleParts[1] ?? "") : !isBoardBrand(ogSite) ? ogSite : "";

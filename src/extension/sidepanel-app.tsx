@@ -14,7 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ExtensionGate, ServerOriginForm, type ReadySession } from "@/extension/extension-gate";
 import { triggerExtensionRefresh } from "@/extension/api-bridge";
-import { CAPTURED_JOB_STORAGE_KEY, stashCapturedJob, takeCapturedJob } from "@/extension/storage";
+import { CAPTURED_JOB_STORAGE_KEY, stageFullDeskJob, takeCapturedJob } from "@/extension/storage";
 import { captureActiveTabJob } from "@/extension/tab-capture";
 import type { DraftOutput, Format, Language, Length, Provider, Tone } from "@/lib/draft";
 import { matchingKeywords } from "@/lib/keywords";
@@ -153,7 +153,7 @@ function SidePanelDesk({ session }: { session: ReadySession }) {
 
   async function openDeskTab(hash = "/") {
     if (jobDescription.trim()) {
-      await stashCapturedJob({ company, role, text: jobDescription });
+      await stageFullDeskJob({ company, role, text: jobDescription });
     }
     const targetUrl =
       typeof chrome !== "undefined" && chrome.runtime?.getURL

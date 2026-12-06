@@ -1,4 +1,6 @@
-import { stashCapturedJob } from "@/extension/storage";
+import { stageFullDeskJob, stashCapturedJob } from "@/extension/storage";
+import { splitJobTitle } from "@/extension/tab-capture";
+import type { SelectedJob } from "@/lib/selected-job";
 
 const MENU_ID = "send-selection-to-cover-desk";
 
@@ -21,16 +23,41 @@ if (typeof chrome !== "undefined") {
     const text = (info.selectionText ?? "").trim();
     if (!text) return;
     void (async () => {
-      await stashCapturedJob({
-        company: "",
-        role: (tab?.title ?? "").split(/\s*(?:\||—|-)\s*/)[0]?.slice(0, 120) ?? "",
-        text: info.pageUrl ? `${info.pageUrl}\n\n${text}` : text,
-      });
-      if (tab?.id != null && chrome.sidePanel?.open) {
-        await chrome.sidePanel.open({ tabId: tab.id }).catch(() => undefined);
-      } else {
-        await chrome.tabs.create({ url: chrome.runtime.getURL("desk.html#/") });
-      }
+      const openSidePanel = chrome.sidePanel?.open;
+      await sendSelectionToWritingSurface(
+        {
+          company: "",
+          role: roleFromTabTitle(tab?.title ?? ""),
+          text: info.pageUrl ? `${info.pageUrl}\n\n${text}` : text,
+        },
+        tab?.id,
+        openSidePanel ? (options) => openSidePanel.call(chrome.sidePanel, options) : undefined,
+        () => chrome.tabs.create({ url: chrome.runtime.getURL("desk.html#/") }),
+      );
     })();
   });
+}
+
+export function roleFromTabTitle(title: string): string {
+  return splitJobTitle(title)[0]?.slice(0, 120) ?? "";
+}
+
+export async function sendSelectionToWritingSurface(
+  job: SelectedJob,
+  tabId: number | undefined,
+  openSidePanel: ((options: { tabId: number }) => Promise<void>) | undefined,
+  openDesk: () => Promise<unknown>,
+): Promise<"panel" | "desk"> {
+  if (tabId != null && openSidePanel) {
+    try {
+      await openSidePanel({ tabId });
+      await stashCapturedJob(job);
+      return "panel";
+    } catch {
+      // open() exists but rejected, so the full desk has to receive the job.
+    }
+  }
+  await stageFullDeskJob(job);
+  await openDesk();
+  return "desk";
 }
