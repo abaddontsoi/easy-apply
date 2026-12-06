@@ -6,6 +6,7 @@ export const DEFAULT_SERVER_ORIGIN = "http://127.0.0.1:4747";
 const ORIGIN_KEY = "easy-apply.server-origin";
 const SESSION_KEY = "easy-apply.auth-tokens";
 const CAPTURED_JOB_KEY = "easy-apply.captured-job";
+const DESK_HANDOFF_KEY = "easy-apply.desk-handoff";
 
 const memoryLocal = new Map<string, unknown>();
 const memorySession = new Map<string, unknown>();
@@ -62,40 +63,62 @@ export async function clearAuthTokens(): Promise<void> {
 }
 
 export async function stashCapturedJob(job: SelectedJob): Promise<void> {
-  await setArea("local", CAPTURED_JOB_KEY, {
-    company: job.company.slice(0, 120),
-    role: job.role.slice(0, 120),
-    text: job.text.slice(0, 20_000),
-  });
+  await setArea("local", CAPTURED_JOB_KEY, clipStoredJob(job));
+}
+
+/** Writes a job for a newly opened full-desk tab. The side panel inbox does not read this key. */
+export async function stageFullDeskJob(job: SelectedJob): Promise<void> {
+  if (!job.text.trim()) return;
+  await setArea("local", DESK_HANDOFF_KEY, clipStoredJob(job));
 }
 
 let takingJob: Promise<SelectedJob | null> | null = null;
+let takingDesk: Promise<SelectedJob | null> | null = null;
 
 export async function takeCapturedJob(): Promise<SelectedJob | null> {
   if (takingJob) {
     await takingJob;
     return null;
   }
-  takingJob = (async () => {
-    const raw = await getArea("local", CAPTURED_JOB_KEY);
-    await removeArea("local", CAPTURED_JOB_KEY);
-    if (!raw || typeof raw !== "object") return null;
-    const record = raw as { company?: unknown; role?: unknown; text?: unknown };
-    if (typeof record.company !== "string" || typeof record.role !== "string" || typeof record.text !== "string") {
-      return null;
-    }
-    if (!record.text.trim()) return null;
-    return {
-      company: record.company.slice(0, 120),
-      role: record.role.slice(0, 120),
-      text: record.text.slice(0, 20_000),
-    };
-  })();
+  takingJob = readAndRemoveJob(CAPTURED_JOB_KEY);
   try {
     return await takingJob;
   } finally {
     takingJob = null;
   }
+}
+
+export async function takeDeskHandoff(): Promise<SelectedJob | null> {
+  if (takingDesk) {
+    await takingDesk;
+    return null;
+  }
+  takingDesk = readAndRemoveJob(DESK_HANDOFF_KEY);
+  try {
+    return await takingDesk;
+  } finally {
+    takingDesk = null;
+  }
+}
+
+function clipStoredJob(job: SelectedJob): SelectedJob {
+  return {
+    company: job.company.slice(0, 120),
+    role: job.role.slice(0, 120),
+    text: job.text.slice(0, 20_000),
+  };
+}
+
+async function readAndRemoveJob(key: string): Promise<SelectedJob | null> {
+  const raw = await getArea("local", key);
+  await removeArea("local", key);
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as { company?: unknown; role?: unknown; text?: unknown };
+  if (typeof record.company !== "string" || typeof record.role !== "string" || typeof record.text !== "string") {
+    return null;
+  }
+  if (!record.text.trim()) return null;
+  return clipStoredJob({ company: record.company, role: record.role, text: record.text });
 }
 
 export const CAPTURED_JOB_STORAGE_KEY = CAPTURED_JOB_KEY;

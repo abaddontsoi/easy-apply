@@ -7,7 +7,7 @@ import { SettingsForm } from "@/components/settings-form";
 import { Button } from "@/components/ui/button";
 import { ExtensionGate, ServerOriginForm, type ReadySession } from "@/extension/extension-gate";
 import { navigateHash, usePathname } from "@/extension/navigation-shim";
-import { CAPTURED_JOB_STORAGE_KEY, takeCapturedJob } from "@/extension/storage";
+import { CAPTURED_JOB_STORAGE_KEY, takeCapturedJob, takeDeskHandoff } from "@/extension/storage";
 import { captureActiveTabJob } from "@/extension/tab-capture";
 import type { SettingsView } from "@/lib/credentials";
 import { storeSelectedJob } from "@/lib/selected-job";
@@ -24,17 +24,23 @@ function DeskRouter({ session }: { session: ReadySession }) {
   const pathname = usePathname();
 
   useEffect(() => {
-    async function drainCaptured() {
-      const pending = await takeCapturedJob();
+    function applyJob(pending: { company: string; role: string; text: string } | null) {
       if (!pending) return;
       storeSelectedJob(pending);
       navigateHash("/");
     }
-    void drainCaptured();
+    void (async () => {
+      const handed = await takeDeskHandoff();
+      if (handed) {
+        applyJob(handed);
+        return;
+      }
+      applyJob(await takeCapturedJob());
+    })();
     if (typeof chrome === "undefined" || !chrome.storage?.onChanged) return;
     const listener = (changes: Record<string, unknown>, area: string) => {
       if (area === "local" && CAPTURED_JOB_STORAGE_KEY in changes) {
-        void drainCaptured();
+        void takeCapturedJob().then((pending) => applyJob(pending));
       }
     };
     chrome.storage.onChanged.addListener(listener);
