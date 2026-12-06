@@ -207,7 +207,7 @@ describe("captureActiveTabJob", () => {
           return true;
         },
       },
-    } as typeof chrome;
+    } as unknown as typeof chrome;
 
     try {
       const outcome = await captureActiveTabJob();
