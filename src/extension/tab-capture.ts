@@ -215,8 +215,68 @@ function originPatternFor(rawUrl: string | undefined): string | null {
   }
 }
 
-/** Self-contained function serialized into the active tab's isolated world. Do not reference outer imports. */
+/**
+ * Self-contained function serialized into the active tab's isolated world.
+ * Helpers stay inside this function so Chrome injects them with it.
+ */
 async function readPageInTab(): Promise<PageSnapshot> {
+  /** One click on "View job description", then read. No retry loop. */
+  async function readApplySlideoverInPage(): Promise<string> {
+    const host = window.location.hostname;
+    if (host !== "hk.jobsdb.com" && host !== "th.jobsdb.com") return "";
+    if (!/^\/job\/\d+\/apply\/?$/.test(window.location.pathname)) return "";
+    const control = findViewJobControl();
+    let panel = findApplySlideover(control);
+    if (panel && panelIsShown(panel)) return clipSlideover(panel);
+    if (!control) return "";
+    control.click();
+    await new Promise<void>((resolve) => {
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => resolve());
+      else resolve();
+    });
+    panel = findApplySlideover(control);
+    return panel ? clipSlideover(panel) : "";
+  }
+
+  function findViewJobControl(): HTMLElement | null {
+    const nodes = document.querySelectorAll("button, a, [role='button']");
+    for (const node of nodes) {
+      if (!(node instanceof HTMLElement)) continue;
+      const aria = (node.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+      const text = (node.innerText || node.textContent || "").replace(/\s+/g, " ").trim();
+      if ((aria || text).toLowerCase() === "view job description") return node;
+    }
+    return null;
+  }
+
+  function findApplySlideover(control: HTMLElement | null): HTMLElement | null {
+    const pointed = control ? document.getElementById(controlTargetId(control)) : null;
+    if (pointed instanceof HTMLElement) return pointed;
+    const byHash = document.getElementById("view-job");
+    if (byHash instanceof HTMLElement) return byHash;
+    const dialog = document.querySelector("[role='dialog']");
+    return dialog instanceof HTMLElement ? dialog : null;
+  }
+
+  function controlTargetId(control: HTMLElement): string {
+    const aria = control.getAttribute("aria-controls") || "";
+    if (aria.trim()) return aria.trim().split(/\s+/)[0] ?? "";
+    const href = control.getAttribute("href") || "";
+    return href.startsWith("#") ? href.slice(1) : "";
+  }
+
+  function panelIsShown(panel: HTMLElement): boolean {
+    if (panel.hasAttribute("hidden")) return false;
+    if (panel.getAttribute("aria-hidden") === "true") return false;
+    const style = window.getComputedStyle(panel);
+    if (style.display === "none" || style.visibility === "hidden") return false;
+    return panel.getClientRects().length > 0;
+  }
+
+  function clipSlideover(panel: HTMLElement): string {
+    return (panel.innerText || panel.textContent || "").trim().slice(0, 20_000);
+  }
+
   const slideoverText = await readApplySlideoverInPage();
   const main = document.querySelector(
     '[data-automation="jobAdDetails"], #job-details, .jobs-description__content, #app_body, main, article, [role="main"]',
@@ -229,63 +289,6 @@ async function readPageInTab(): Promise<PageSnapshot> {
     mainText: (slideoverText || main?.innerText || document.body?.innerText || "").slice(0, 20_000),
     slideoverText,
   };
-}
-
-/** One click on "View job description", then read. No retry loop. */
-async function readApplySlideoverInPage(): Promise<string> {
-  const host = window.location.hostname;
-  if (host !== "hk.jobsdb.com" && host !== "th.jobsdb.com") return "";
-  if (!/^\/job\/\d+\/apply\/?$/.test(window.location.pathname)) return "";
-  const control = findViewJobControl();
-  let panel = findApplySlideover(control);
-  if (panel && panelIsShown(panel)) return clipSlideover(panel);
-  if (!control) return "";
-  control.click();
-  await new Promise<void>((resolve) => {
-    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => resolve());
-    else resolve();
-  });
-  panel = findApplySlideover(control);
-  return panel ? clipSlideover(panel) : "";
-}
-
-function findViewJobControl(): HTMLElement | null {
-  const nodes = document.querySelectorAll("button, a, [role='button']");
-  for (const node of nodes) {
-    if (!(node instanceof HTMLElement)) continue;
-    const aria = (node.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
-    const text = (node.innerText || node.textContent || "").replace(/\s+/g, " ").trim();
-    if ((aria || text).toLowerCase() === "view job description") return node;
-  }
-  return null;
-}
-
-function findApplySlideover(control: HTMLElement | null): HTMLElement | null {
-  const pointed = control ? document.getElementById(controlTargetId(control)) : null;
-  if (pointed instanceof HTMLElement) return pointed;
-  const byHash = document.getElementById("view-job");
-  if (byHash instanceof HTMLElement) return byHash;
-  const dialog = document.querySelector("[role='dialog']");
-  return dialog instanceof HTMLElement ? dialog : null;
-}
-
-function controlTargetId(control: HTMLElement): string {
-  const aria = control.getAttribute("aria-controls") || "";
-  if (aria.trim()) return aria.trim().split(/\s+/)[0] ?? "";
-  const href = control.getAttribute("href") || "";
-  return href.startsWith("#") ? href.slice(1) : "";
-}
-
-function panelIsShown(panel: HTMLElement): boolean {
-  if (panel.hasAttribute("hidden")) return false;
-  if (panel.getAttribute("aria-hidden") === "true") return false;
-  const style = window.getComputedStyle(panel);
-  if (style.display === "none" || style.visibility === "hidden") return false;
-  return panel.getClientRects().length > 0;
-}
-
-function clipSlideover(panel: HTMLElement): string {
-  return (panel.innerText || panel.textContent || "").trim().slice(0, 20_000);
 }
 
 function parseJobsdbDom(html: string, url: string): SelectedJob | null {

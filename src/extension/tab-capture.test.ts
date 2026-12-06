@@ -311,7 +311,7 @@ describe("captureActiveTabJob", () => {
           return true;
         },
       },
-    } as typeof chrome;
+    } as unknown as typeof chrome;
 
     try {
       const outcome = await captureActiveTabJob();
@@ -327,6 +327,17 @@ describe("captureActiveTabJob", () => {
       if (previous === undefined) delete (globalThis as { chrome?: typeof chrome }).chrome;
       else (globalThis as { chrome?: typeof chrome }).chrome = previous;
     }
+  });
+
+  it("keeps the JobsDB slideover reader inside the function Chrome injects", () => {
+    const source = readFileSync(new URL("./tab-capture.ts", import.meta.url), "utf8");
+    const start = source.indexOf("async function readPageInTab");
+    const end = source.indexOf("\nfunction parseJobsdbDom");
+    const body = source.slice(start, end);
+    assert.ok(start >= 0 && end > start);
+    assert.match(body, /async function readApplySlideoverInPage/);
+    assert.match(body, /function findViewJobControl/);
+    assert.match(body, /function findApplySlideover/);
   });
 });
 
