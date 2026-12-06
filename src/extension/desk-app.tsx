@@ -8,8 +8,10 @@ import { Button } from "@/components/ui/button";
 import { ExtensionGate, ServerOriginForm, type ReadySession } from "@/extension/extension-gate";
 import { navigateHash, usePathname } from "@/extension/navigation-shim";
 import { CAPTURED_JOB_STORAGE_KEY, takeCapturedJob, takeDeskHandoff } from "@/extension/storage";
+import { preferredCaptureProvider, structureCapturedJob } from "@/extension/structure-capture";
 import { captureActiveTabJob } from "@/extension/tab-capture";
 import type { SettingsView } from "@/lib/credentials";
+import type { Provider } from "@/lib/draft";
 import { storeSelectedJob } from "@/lib/selected-job";
 import { ScanText } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -58,7 +60,7 @@ function DeskRouter({ session }: { session: ReadySession }) {
                 可直接從另一個開啟中的招聘分頁擷取職缺，或貼上 JobsDB 職缺頁連結。
               </p>
             </div>
-            <TabCaptureCard />
+            <TabCaptureCard provider={preferredCaptureProvider(session.providers)} />
             <JobSearch />
           </div>
         </main>
@@ -86,7 +88,7 @@ function DeskRouter({ session }: { session: ReadySession }) {
   return <Desk email={session.email} providers={session.providers} keyWarning={session.keyWarning} />;
 }
 
-function TabCaptureCard() {
+function TabCaptureCard({ provider }: { provider: Provider }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -94,7 +96,7 @@ function TabCaptureCard() {
     setBusy(true);
     setError("");
     try {
-      const outcome = await captureActiveTabJob();
+      const outcome = await structureCapturedJob(await captureActiveTabJob(), provider);
       if (!outcome.ok) {
         setError(outcome.error);
         return;
