@@ -1,7 +1,7 @@
 import { fitSources } from "@/lib/condense";
 import { composeStructured } from "@/lib/compose";
 import { EMPTY_KEYS, resolveModelKey, type KeySource, type ModelKeys } from "@/lib/credentials";
-import type { DraftInput, DraftOutput, Length, Provider } from "@/lib/draft";
+import { draftIsGrounded, type DraftInput, type DraftOutput, type Length, type Provider } from "@/lib/draft";
 import { authenticateCaller } from "@/lib/session";
 
 const GROK_MODEL = "grok-4.7";
@@ -347,12 +347,22 @@ function normalizeModel(input: DraftInput, raw: Record<string, unknown>): DraftO
   if ((needsLetter && !letter) || (needsEmail && !email)) {
     throw new ModelError("bad_response");
   }
+  const usedFacts = clipList(raw.usedFacts);
+  const stored = {
+    usedFacts,
+    letter: needsLetter ? letter : "",
+    email: needsEmail ? email : "",
+  };
+  const context = `${input.company}\n${input.role}\n${input.hiringManager}`;
+  if (!draftIsGrounded(input.resume, stored, context)) {
+    throw new ModelError("bad_response");
+  }
   return {
     mode: "model",
     subject: clipProse(raw.subject).slice(0, 180) || composeStructured(input).subject,
-    letter: needsLetter ? letter : "",
-    email: needsEmail ? email : "",
-    usedFacts: clipList(raw.usedFacts),
+    letter: stored.letter,
+    email: stored.email,
+    usedFacts,
     omissions: clipList(raw.omissions),
     notice: "",
   };

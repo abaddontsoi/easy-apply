@@ -198,3 +198,54 @@ function clipList(value: unknown): string[] {
     .filter(Boolean)
     .slice(0, 8);
 }
+
+const SALUTATION = new Set([
+  "dear",
+  "hiring",
+  "manager",
+  "sincerely",
+  "regards",
+  "hello",
+  "please",
+  "from",
+  "thank",
+  "thanks",
+]);
+
+/**
+ * A draft is grounded when every cited fact is copied from the résumé,
+ * and every proper noun in the letter or email already appears there
+ * or in the role being applied for.
+ */
+export function draftIsGrounded(
+  resume: string,
+  draft: { usedFacts: string[]; letter: string; email: string },
+  context = "",
+): boolean {
+  if (!factsAppearInResume(resume, draft.usedFacts)) return false;
+  const haystack = `${resume}\n${context}`;
+  return properNouns(`${draft.letter}\n${draft.email}`).every(
+    (token) => SALUTATION.has(token.toLowerCase()) || textHasToken(haystack, token),
+  );
+}
+
+function factsAppearInResume(resume: string, facts: string[]): boolean {
+  const haystack = normalizeMatch(resume);
+  return facts.every((fact) => {
+    const needle = normalizeMatch(fact).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+    return needle.length === 0 || haystack.includes(needle);
+  });
+}
+
+function normalizeMatch(text: string): string {
+  return text.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function properNouns(prose: string): string[] {
+  return prose.match(/\b[A-Z][A-Za-z0-9+.#-]{2,}\b/g) ?? [];
+}
+
+function textHasToken(haystack: string, token: string): boolean {
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^A-Za-z0-9])${escaped}(?:[^A-Za-z0-9]|$)`, "i").test(haystack);
+}

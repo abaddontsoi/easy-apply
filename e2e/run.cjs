@@ -1,6 +1,13 @@
 const { spawnSync } = require("node:child_process");
 
-for (const suite of ["setup", "desk"]) {
+const built = spawnSync("node scripts/build-extension.mjs", {
+  stdio: "inherit",
+  shell: true,
+  env: process.env,
+});
+if (built.status !== 0) process.exit(built.status ?? 1);
+
+for (const suite of ["setup", "desk", "extension"]) {
   const result = spawnSync("npx playwright test", {
     stdio: "inherit",
     shell: true,

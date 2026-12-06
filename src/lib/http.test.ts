@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { privateJson, readJson } from "./http";
+import { EXTENSION_ID, isExtensionOrigin, privateJson, readExtensionTokens, readJson } from "./http";
 
 describe("privateJson", () => {
   it("returns private JSON and the requested status", async () => {
@@ -33,6 +33,32 @@ describe("readJson", () => {
       assert.equal(broken.response.status, 400);
       assert.match(await textError(broken.response), /完整/);
     }
+  });
+});
+
+describe("extension helpers", () => {
+  it("accepts only the pinned chrome-extension origin", () => {
+    assert.equal(isExtensionOrigin(`chrome-extension://${EXTENSION_ID}`), true);
+    assert.equal(isExtensionOrigin("chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), false);
+    assert.equal(isExtensionOrigin("chrome-extension://short"), false);
+    assert.equal(isExtensionOrigin("https://evil.example"), false);
+    assert.equal(isExtensionOrigin(null), false);
+  });
+
+  it("extracts session tokens only when x-extension-client header is set", () => {
+    const rawSession = { access_token: "acc-1", refresh_token: "ref-1", expires_at: 1_900_000_000 };
+    const webReq = new Request("http://127.0.0.1/api/auth/login", { method: "POST" });
+    assert.equal(readExtensionTokens(webReq, rawSession), undefined);
+
+    const extReq = new Request("http://127.0.0.1/api/auth/login", {
+      method: "POST",
+      headers: { "x-extension-client": "1" },
+    });
+    assert.deepEqual(readExtensionTokens(extReq, rawSession), {
+      accessToken: "acc-1",
+      refreshToken: "ref-1",
+      expiresAt: 1_900_000_000,
+    });
   });
 });
 

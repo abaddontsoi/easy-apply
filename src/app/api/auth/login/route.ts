@@ -1,4 +1,4 @@
-import { privateJson, readJson } from "@/lib/http";
+import { privateJson, readExtensionTokens, readJson } from "@/lib/http";
 import { createAuthClient, supabaseConfigured } from "@/lib/supabase";
 
 export const runtime = "nodejs";
@@ -16,11 +16,12 @@ export async function POST(request: Request) {
   const supabase = await createAuthClient();
   if (!supabase) return privateJson({ error: "Supabase 尚未設定。" }, 503);
   const { data, error } = await supabase.auth.signInWithPassword(credentials);
-  if (error?.code === "email_not_confirmed") {
-    return privateJson({ error: "請先到信箱按確認連結，再登入。" }, 401);
-  }
   if (error || !data.session || !data.user) return privateJson({ error: "電郵或密碼不正確。" }, 401);
-  return privateJson({ email: data.user.email ?? credentials.email });
+  const session = readExtensionTokens(request, data.session);
+  return privateJson({
+    email: data.user.email ?? credentials.email,
+    ...(session ? { session } : {}),
+  });
 }
 
 function readCredentials(value: unknown): { email: string; password: string } | null {

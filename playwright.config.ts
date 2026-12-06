@@ -2,11 +2,11 @@ import path from "node:path";
 import { defineConfig } from "@playwright/test";
 
 const suite = process.env.E2E_SUITE;
-if (suite !== "setup" && suite !== "desk") {
-  throw new Error("Set E2E_SUITE to setup or desk. npm run test:e2e runs both, one server at a time.");
+if (suite !== "setup" && suite !== "desk" && suite !== "extension") {
+  throw new Error("Set E2E_SUITE to setup, desk, or extension. npm run test:e2e runs all suites sequentially.");
 }
 
-const desk = suite === "desk";
+const desk = suite === "desk" || suite === "extension";
 const port = desk ? 4749 : 4748;
 const origin = `http://127.0.0.1:${port}`;
 const magicStringPreload = path.resolve("e2e", "preload.cjs").replaceAll("\\", "/");
@@ -32,7 +32,8 @@ const blankSecrets = {
 
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: desk ? /desk\.spec\.ts/ : /setup\.spec\.ts/,
+  testMatch:
+    suite === "extension" ? /extension\.spec\.ts/ : suite === "desk" ? /desk\.spec\.ts/ : /setup\.spec\.ts/,
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
