@@ -24,12 +24,10 @@ Infisical is the only place these values are stored. The app still reads `proces
 - `SUPABASE_URL`
 - `SUPABASE_PUBLISHABLE_KEY`
 - `SUPABASE_SECRET_KEY`
-- `XAI_API_KEY` for Grok
-- `GEMINI_API_KEY` for Gemini
 
-Either model key can be omitted. The missing model falls back to a labeled structured draft, which is still stored in Supabase. Keep both Supabase keys server-side. Do not prefix the secret key with `NEXT_PUBLIC_`, and do not store a legacy `anon` or `service_role` key.
+Keep both Supabase keys server-side. Do not prefix the secret key with `NEXT_PUBLIC_`, and do not store a legacy `anon` or `service_role` key.
 
-A signed-in user can save their own Grok and Gemini keys on the settings page. Those values live in `user_secrets`, locked the same way as `letters`. The browser receives only a mask of the last four characters. When a personal key is saved, writing uses that key and does not fall back to the Infisical value. Clearing it returns that provider to the system key. Grok and Gemini are contacted only after the signed-in session authenticates successfully.
+A signed-in user saves their own Grok and Gemini keys on the settings page. Those values live in `user_secrets`, locked the same way as `letters`. The browser receives only a mask of the last four characters. Writing uses that stored key and does not read `XAI_API_KEY` or `GEMINI_API_KEY`. With no stored key, the letter is a labeled structured draft and is still stored in Supabase. Grok and Gemini are contacted only after the signed-in session authenticates successfully.
 
 A JobsDB link is read from the public job page. Only `https://hk.jobsdb.com/job/<id>` and `https://th.jobsdb.com/job/<id>` are accepted. The server fetches that page and copies the title, company, and description into a new letter. No Apify token is used.
 

@@ -1,12 +1,21 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import type { DraftInput } from "./draft";
-import { EMPTY_KEYS } from "./credentials";
-import { fallbackNotice, ModelError, providerReady, providerStatus, writeWithModel } from "./models";
+import { EMPTY_KEYS, type ModelKeys } from "./credentials";
+import { fallbackNotice, ModelError, providerReady, providerStatus, writeWithModel as callModel } from "./models";
 import { UnauthenticatedError } from "./session";
 import { allowServiceUserForTests, setSupabaseTestDoubles } from "./supabase";
 
 const FAKE_KEY = "unit-test-key";
+const STORED: ModelKeys = { grok: FAKE_KEY, gemini: FAKE_KEY };
+
+function writeWithModel(
+  draft: DraftInput,
+  keys: ModelKeys = STORED,
+  revision?: Parameters<typeof callModel>[2],
+) {
+  return callModel(draft, keys, revision);
+}
 const KEYS = ["XAI_API_KEY", "GEMINI_API_KEY"] as const;
 const savedKeys = new Map<string, string | undefined>();
 const originalFetch = globalThis.fetch;
@@ -26,23 +35,23 @@ describe("model helpers", { concurrency: 1 }, () => {
     globalThis.fetch = originalFetch;
   });
 
-  it("treats a missing or blank key as unavailable", () => {
+  it("treats a missing stored key as unavailable and ignores environment keys", () => {
     rememberKeys();
-    delete process.env.XAI_API_KEY;
-    delete process.env.GEMINI_API_KEY;
-    assert.deepEqual(providerStatus(), { grok: false, gemini: false });
     process.env.XAI_API_KEY = "   ";
     process.env.GEMINI_API_KEY = FAKE_KEY;
+    assert.deepEqual(providerStatus(), { grok: false, gemini: false });
     assert.equal(providerReady("grok"), false);
-    assert.equal(providerReady("gemini"), true);
+    assert.equal(providerReady("gemini"), false);
     assert.equal(providerStatus({ grok: "user-owned-key", gemini: "" }).grok, true);
+    assert.equal(providerStatus({ grok: "", gemini: FAKE_KEY }).gemini, true);
   });
 
   it("describes a missing key, a rejected key, and an unavailable model", () => {
     assert.match(fallbackNotice("grok", "missing"), /尚未連接 Grok/);
     assert.match(fallbackNotice("gemini", "missing"), /尚未連接 Gemini/);
-    assert.match(fallbackNotice("grok", "unauthorized"), /XAI_API_KEY/);
-    assert.match(fallbackNotice("gemini", "unauthorized"), /GEMINI_API_KEY/);
+    assert.match(fallbackNotice("grok", "unauthorized"), /設定頁/);
+    assert.match(fallbackNotice("gemini", "unauthorized"), /設定頁/);
+    assert.equal(fallbackNotice("gemini", "unauthorized").includes("GEMINI_API_KEY"), false);
     assert.match(fallbackNotice("gemini", "unavailable"), /Gemini 這次沒有完成/);
     assert.match(fallbackNotice("grok", "bad_response"), /結構草稿/);
   });
@@ -98,7 +107,7 @@ describe("model helpers", { concurrency: 1 }, () => {
     );
     await writeWithModel(input({ format: "letter" }), { grok: "user-owned-key", gemini: "" });
     assert.equal(new Headers(calls[0]?.init.headers).get("authorization"), "Bearer user-owned-key");
-    assert.equal(fallbackNotice("grok", "unauthorized", "user").includes("設定頁"), true);
+    assert.equal(fallbackNotice("grok", "unauthorized").includes("設定頁"), true);
   });
 
   it("reads Gemini text and skips thought parts", async () => {
@@ -222,7 +231,7 @@ describe("model helpers", { concurrency: 1 }, () => {
         }),
       ),
     );
-    const draft = await writeWithModel(input({ provider: "gemini", format: "letter" }), EMPTY_KEYS, {
+    const draft = await writeWithModel(input({ provider: "gemini", format: "letter" }), STORED, {
       instruction: "把開頭寫短",
       subject: "舊主旨",
       letter: "這是現有的求職信。",
@@ -363,7 +372,7 @@ describe("model helpers", { concurrency: 1 }, () => {
       called = true;
       throw new Error("network");
     }) as typeof fetch;
-    await assert.rejects(writeWithModel(input()), (error: unknown) => {
+    await assert.rejects(writeWithModel(input(), EMPTY_KEYS), (error: unknown) => {
       assert.ok(error instanceof ModelError);
       assert.equal(error.code, "unauthorized");
       return true;
@@ -376,6 +385,16 @@ describe("model helpers", { concurrency: 1 }, () => {
     process.env.XAI_API_KEY = FAKE_KEY;
     globalThis.fetch = (async () => new Response("no", { status: 401 })) as typeof fetch;
     await assert.rejects(writeWithModel(input()), (error: unknown) => {
+      assert.ok(error instanceof ModelError);
+      assert.equal(error.code, "unauthorized");
+      return true;
+    });
+
+    globalThis.fetch = (async () =>
+      Response.json({
+        error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" },
+      }, { status: 400 })) as typeof fetch;
+    await assert.rejects(writeWithModel(input({ provider: "gemini" })), (error: unknown) => {
       assert.ok(error instanceof ModelError);
       assert.equal(error.code, "unauthorized");
       return true;

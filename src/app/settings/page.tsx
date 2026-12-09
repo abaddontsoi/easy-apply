@@ -20,7 +20,7 @@ export default async function SettingsPage() {
   if (session instanceof Response) return <AuthScreen />;
   const loaded = await loadUserKeys(session);
   const view: SettingsView = describeKeys(loaded.ok ? loaded.keys : EMPTY_KEYS);
-  const warning = loaded.ok || loaded.missing ? "" : "讀不到你的金鑰，這次不會改用系統金鑰。";
+  const warning = loaded.ok || loaded.missing ? "" : "讀不到你的金鑰，這次沒有呼叫模型。";
   const stored = await readResume(session);
   const resumeWarning = stored instanceof Response ? "讀不到履歷。" : "";
   const resume: ResumeInitial | null =

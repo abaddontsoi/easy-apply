@@ -26,6 +26,6 @@ export async function GET() {
     authenticated: true,
     email: session.email,
     providers: providerStatus(loaded.ok ? loaded.keys : EMPTY_KEYS),
-    keyWarning: loaded.ok || loaded.missing ? "" : "讀不到你的金鑰，這次不會改用系統金鑰。",
+    keyWarning: loaded.ok || loaded.missing ? "" : "讀不到你的金鑰，這次沒有呼叫模型。",
   });
 }

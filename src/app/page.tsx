@@ -17,6 +17,6 @@ export default async function Home() {
   if (session instanceof Response) return <AuthScreen />;
   const loaded = await loadUserKeys(session);
   const providers = providerStatus(loaded.ok ? loaded.keys : EMPTY_KEYS);
-  const keyWarning = loaded.ok || loaded.missing ? "" : "讀不到你的金鑰，這次不會改用系統金鑰。";
+  const keyWarning = loaded.ok || loaded.missing ? "" : "讀不到你的金鑰，這次沒有呼叫模型。";
   return <Desk email={session.email} providers={providers} keyWarning={keyWarning} />;
 }

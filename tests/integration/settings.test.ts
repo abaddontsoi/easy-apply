@@ -14,21 +14,20 @@ import {
 } from "./harness";
 
 const USER_KEY = "grok-user-key-1234";
-const SYSTEM_KEY = "system-key-should-stay";
 
 installTestEnv();
 
 describe("settings", { concurrency: 1 }, () => {
-  it("stores a masked personal key and uses it instead of the system key", async () => {
+  it("stores a masked personal key and uses only that key", async () => {
     configureTestEnv();
-    process.env.XAI_API_KEY = SYSTEM_KEY;
+    process.env.XAI_API_KEY = "environment-key-ignored";
     const desk = installDesk([USER_A, USER_B]);
 
     const saved = await saveSettings(jsonRequest("http://127.0.0.1/api/settings", { grok: USER_KEY }));
     assert.equal(saved.status, 200);
     const savedBody = await readPayload(saved);
     assert.equal(JSON.stringify(savedBody).includes(USER_KEY), false);
-    assert.equal(JSON.stringify(savedBody).includes(SYSTEM_KEY), false);
+    assert.equal(JSON.stringify(savedBody).includes("environment-key-ignored"), false);
     const grok = savedBody.grok as { source?: string; mask?: string };
     assert.equal(grok.source, "user");
     assert.equal(grok.mask, "••••1234");
@@ -37,7 +36,7 @@ describe("settings", { concurrency: 1 }, () => {
     const other = await readSettings();
     assert.equal(other.status, 200);
     const otherBody = await readPayload(other);
-    assert.equal((otherBody.grok as { source?: string }).source, "system");
+    assert.equal((otherBody.grok as { source?: string }).source, "none");
     assert.equal(JSON.stringify(otherBody).includes(USER_KEY), false);
 
     desk.signInAs(USER_A.id);
@@ -69,8 +68,8 @@ describe("settings", { concurrency: 1 }, () => {
     const cleared = await saveSettings(jsonRequest("http://127.0.0.1/api/settings", { grok: "" }));
     assert.equal(cleared.status, 200);
     const clearedBody = await readPayload(cleared);
-    assert.equal((clearedBody.grok as { source?: string }).source, "system");
-    assert.equal(JSON.stringify(clearedBody).includes(SYSTEM_KEY), false);
+    assert.equal((clearedBody.grok as { source?: string }).source, "none");
+    assert.equal(JSON.stringify(clearedBody).includes("environment-key-ignored"), false);
   });
 
   it("rejects a signed-out save and a key that contains spaces", async () => {

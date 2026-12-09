@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { POST as draft } from "../../src/app/api/draft/route";
-import { USER_A, installDesk, jsonRequest, letterBody, readPayload, configureTestEnv, installTestEnv } from "./harness";
+import { USER_A, installDesk, jsonRequest, letterBody, readPayload, configureTestEnv, installTestEnv, storeModelKey } from "./harness";
 
 const FAKE_KEY = "unit-test-key";
 
@@ -49,8 +49,8 @@ describe("draft route", { concurrency: 1 }, () => {
 
   it("keeps the structured draft when the model rejects the key", async () => {
     configureTestEnv();
-    process.env.XAI_API_KEY = FAKE_KEY;
     const desk = installDesk([USER_A]);
+    storeModelKey(desk, USER_A.id, { grok: FAKE_KEY });
     const calls: string[] = [];
     globalThis.fetch = (async (url: RequestInfo | URL) => {
       calls.push(String(url));
@@ -62,7 +62,7 @@ describe("draft route", { concurrency: 1 }, () => {
     const body = await readPayload(response);
     assert.equal(body.mode, "structured");
     assert.equal(body.stored, true);
-    assert.match(String(body.notice), /沒有接受這把金鑰/);
+    assert.match(String(body.notice), /設定頁/);
     assert.match(String(body.letter), /Chloe Chan/);
     assert.equal(calls.length, 1);
     assert.match(calls[0] ?? "", /api\.x\.ai/);
@@ -85,8 +85,8 @@ describe("draft route", { concurrency: 1 }, () => {
 
   it("keeps the submitted letter when a revise call fails", async () => {
     configureTestEnv();
-    process.env.XAI_API_KEY = FAKE_KEY;
     const desk = installDesk([USER_A]);
+    storeModelKey(desk, USER_A.id, { grok: FAKE_KEY });
     globalThis.fetch = (async () => new Response("no", { status: 503 })) as typeof fetch;
     const kept = "Please keep this exact sentence about the launch calendar.";
 
@@ -116,8 +116,8 @@ describe("draft route", { concurrency: 1 }, () => {
 
   it("does not store invented model prose or an ungrounded revision as a clean draft", async () => {
     configureTestEnv();
-    process.env.XAI_API_KEY = FAKE_KEY;
     const desk = installDesk([USER_A]);
+    storeModelKey(desk, USER_A.id, { grok: FAKE_KEY });
     globalThis.fetch = (async () =>
       Response.json({
         choices: [
@@ -146,7 +146,7 @@ describe("draft route", { concurrency: 1 }, () => {
     assert.doesNotMatch(String(desk.rows[0]?.letter), /Nobel|SpaceX/);
     assert.match(String(desk.rows[0]?.letter), /1,200 teams/);
 
-    delete process.env.XAI_API_KEY;
+    desk.secrets.length = 0;
     const revised = await draft(
       jsonRequest(
         "http://127.0.0.1/api/draft",
@@ -190,8 +190,8 @@ describe("draft route", { concurrency: 1 }, () => {
 
   it("keeps a grounded Gemini letter instead of switching to the structured draft", async () => {
     configureTestEnv();
-    process.env.GEMINI_API_KEY = FAKE_KEY;
     const desk = installDesk([USER_A]);
+    storeModelKey(desk, USER_A.id, { gemini: FAKE_KEY });
     const letter = [
       "Dear Hiring Manager,",
       "",
