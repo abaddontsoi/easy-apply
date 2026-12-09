@@ -82,6 +82,22 @@ export type Desk = {
   signInAs: (userId: string | null) => void;
 };
 
+export function storeModelKey(
+  desk: Desk,
+  userId: string,
+  keys: { grok?: string; gemini?: string },
+): void {
+  const record = {
+    id: userId,
+    user_id: userId,
+    grok_key: keys.grok ?? "",
+    gemini_key: keys.gemini ?? "",
+  };
+  const index = desk.secrets.findIndex((row) => row.user_id === userId);
+  if (index >= 0) desk.secrets[index] = record;
+  else desk.secrets.push(record);
+}
+
 export function installDesk(users: { id: string; email: string; password?: string }[]): Desk {
   const rows: MemoryLetter[] = [];
   const secrets: MemoryLetter[] = [];

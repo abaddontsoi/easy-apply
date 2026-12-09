@@ -1,6 +1,6 @@
 import { fitSources } from "@/lib/condense";
 import { composeStructured } from "@/lib/compose";
-import { EMPTY_KEYS, resolveModelKey, type KeySource, type ModelKeys } from "@/lib/credentials";
+import { EMPTY_KEYS, resolveModelKey, type ModelKeys } from "@/lib/credentials";
 import { draftIsGrounded, type DraftInput, type DraftOutput, type Length, type Provider } from "@/lib/draft";
 import { authenticateCaller } from "@/lib/session";
 import { groundJobFields, type StructuredJobFields } from "@/lib/structure-job";
@@ -153,20 +153,14 @@ async function structureOnce(
 export function fallbackNotice(
   provider: Provider,
   code: ModelError["code"] | "missing",
-  source: KeySource = "system",
 ): string {
   if (code === "missing") {
     const name = provider === "grok" ? "Grok" : "Gemini";
     return `尚未連接 ${name}，所以這是結構草稿。句子來自履歷原文，不會補上沒有的成就。`;
   }
   if (code === "unauthorized") {
-    if (source === "user") {
-      const name = provider === "grok" ? "Grok" : "Gemini";
-      return `${name} 沒有接受你在設定頁儲存的金鑰，所以改用結構草稿。`;
-    }
-    return provider === "grok"
-      ? "Grok 沒有接受這把金鑰，所以改用結構草稿。請在 Infisical 檢查 XAI_API_KEY。"
-      : "Gemini 沒有接受這把金鑰，所以改用結構草稿。請在 Infisical 檢查 GEMINI_API_KEY。";
+    const name = provider === "grok" ? "Grok" : "Gemini";
+    return `${name} 沒有接受你在設定頁儲存的金鑰，所以改用結構草稿。`;
   }
   const name = provider === "grok" ? "Grok" : "Gemini";
   return `${name} 這次沒有完成，所以改用結構草稿。句子仍來自履歷原文。`;
@@ -278,6 +272,13 @@ async function postJson(
     throw new ModelError("unavailable");
   }
   if (response.status === 401 || response.status === 403) throw new ModelError("unauthorized");
+  if (response.status === 400) {
+    const detail = await response.text().catch(() => "");
+    if (/API_KEY_INVALID|API key not valid|API key expired/i.test(detail)) {
+      throw new ModelError("unauthorized");
+    }
+    throw new ModelError("unavailable");
+  }
   if (!response.ok) throw new ModelError("unavailable");
   try {
     return await response.json();

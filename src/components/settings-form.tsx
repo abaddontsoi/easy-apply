@@ -44,7 +44,7 @@ export function SettingsForm({
       setStatus(body);
       setDraft({ grok: "", gemini: "" });
       const stored = Object.values(patch).some((value) => value.trim());
-      setNotice(stored ? "已儲存。有填的金鑰會取代系統金鑰。" : "已清除。沒有個人金鑰時會使用系統金鑰。");
+      setNotice(stored ? "已儲存。之後撰寫會用這把金鑰。" : "已清除。沒有金鑰時不會呼叫這個模型。");
     } catch {
       setError("連不上設定服務。");
     } finally {
@@ -72,7 +72,7 @@ export function SettingsForm({
       <div>
         <h2 className="font-serif text-2xl">金鑰</h2>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          金鑰只存在 Supabase，這一頁只顯示末四碼。某個欄位有你的金鑰時，撰寫就用它，不再用系統金鑰。
+          金鑰只存在 Supabase，這一頁只顯示末四碼。沒有儲存金鑰時，不會呼叫模型。
         </p>
       </div>
       <form className="grid gap-5 rounded-xl bg-card p-5 ring-1 ring-foreground/10" onSubmit={onSubmit}>
@@ -104,7 +104,7 @@ export function SettingsForm({
                       disabled={pending !== ""}
                       onClick={() => void save({ [field.id]: "" }, field.id)}
                     >
-                      {pending === field.id ? "清除中" : "清除，改用系統金鑰"}
+                      {pending === field.id ? "清除中" : "清除"}
                     </button>
                   ) : null}
                 </div>
@@ -123,7 +123,7 @@ export function SettingsForm({
 
 function sourceLabel(source: KeySource, mask: string): string {
   if (source === "user") return `使用你的金鑰 ${mask}`;
-  if (source === "system") return "未儲存，使用系統金鑰";
+  if (source === "system") return "未設定";
   return "未設定";
 }
 

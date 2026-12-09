@@ -42,7 +42,7 @@ describe("credentials", () => {
     assert.equal(parseKeyPatch({ gemini: 12 }).ok, false);
   });
 
-  it("uses a saved key and does not fall back to the system key", () => {
+  it("uses a saved key and ignores an environment key", () => {
     remember();
     process.env.XAI_API_KEY = "system-grok-key";
     process.env.GEMINI_API_KEY = "system-gemini-key";
@@ -51,8 +51,8 @@ describe("credentials", () => {
       source: "user",
     });
     assert.deepEqual(resolveModelKey("gemini", { grok: "user-grok-key", gemini: "" }), {
-      value: "system-gemini-key",
-      source: "system",
+      value: "",
+      source: "none",
     });
     assert.deepEqual(resolveOwnedSecret("", undefined), { value: "", source: "none" });
     assert.deepEqual(resolveOwnedSecret("bad token", "system-gemini-key"), { value: "", source: "user" });

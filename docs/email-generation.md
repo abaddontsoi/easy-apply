@@ -12,7 +12,7 @@
 | 履歷與職缺各至少 40 字、至多 20,000 字；公司、職位、招聘者各 120 字 | `parseDraftInput` in `src/lib/draft.ts` |
 | Grok 與 Gemini 共用同一份 system prompt 與 user 訊息 | `SYSTEM`、`userPrompt` in `src/lib/models.ts` |
 | 沒有金鑰、金鑰被拒、逾時、或回傳無法使用時，改存結構草稿 | `POST` in `src/app/api/draft/route.ts`、`composeStructured` in `src/lib/compose.ts` |
-| 登入後才呼叫模型；個人金鑰優先，否則用 Infisical 的系統金鑰 | `authenticateCaller`、`resolveModelKey` |
+| 登入後才呼叫模型；只用設定頁存進 `user_secrets` 的金鑰 | `authenticateCaller`、`resolveModelKey` |
 | 同一帳號十分鐘最多八次撰寫 | `allowWrite` in `src/lib/guard.ts` |
 | 寫入 `letters`，並帶上當時的履歷文字 | `saveLetter` |
 
@@ -22,7 +22,7 @@
 
 兩家模型都走 `writeWithModel`。登入失敗丟 `UnauthenticatedError`，此時不得發網路請求。金鑰是空字串時丟 `ModelError("unauthorized")`，同樣不得發請求。
 
-每次 HTTP 呼叫逾時 45 秒（`AbortSignal.timeout(45_000)`）。逾時、401、403、其他非 2xx 都不重試。只有「有 2xx 但 JSON 不能用」才重試，而且只重試一次。
+每次 HTTP 呼叫逾時 45 秒（`AbortSignal.timeout(45_000)`）。逾時、401、403、以及 400 且內容指出 API key 無效，都不重試，並視為金鑰被拒。其他非 2xx 也不重試。只有「有 2xx 但 JSON 不能用」才重試，而且只重試一次。
 
 ### Gemini
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { EMPTY_KEYS } from "./credentials";
+import { type ModelKeys } from "./credentials";
 import { structureJobWithModel } from "./models";
 import { UnauthenticatedError } from "./session";
 import { groundJobFields, parseStructureInput } from "./structure-job";
@@ -13,8 +13,8 @@ const SOURCE = [
 ].join("\n");
 
 const FAKE_KEY = "unit-test-key";
-const KEYS = ["XAI_API_KEY", "GEMINI_API_KEY"] as const;
-const savedKeys = new Map<string, string | undefined>();
+const GROK_KEYS: ModelKeys = { grok: FAKE_KEY, gemini: "" };
+const GEMINI_KEYS: ModelKeys = { grok: "", gemini: FAKE_KEY };
 const originalFetch = globalThis.fetch;
 
 describe("groundJobFields", () => {
@@ -68,18 +68,10 @@ describe("structureJobWithModel", { concurrency: 1 }, () => {
 
   afterEach(() => {
     setSupabaseTestDoubles(null);
-    for (const [key, value] of savedKeys) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-    savedKeys.clear();
     globalThis.fetch = originalFetch;
   });
 
   it("asks Grok only to extract fields and drops text that was not in the posting", async () => {
-    rememberKeys();
-    process.env.XAI_API_KEY = FAKE_KEY;
-    delete process.env.GEMINI_API_KEY;
     const calls = stubFetch({
       choices: [
         {
@@ -93,7 +85,7 @@ describe("structureJobWithModel", { concurrency: 1 }, () => {
         },
       ],
     });
-    const fields = await structureJobWithModel(SOURCE, "grok");
+    const fields = await structureJobWithModel(SOURCE, "grok", GROK_KEYS);
     assert.equal(fields.company, "");
     assert.equal(fields.role, "Application Developer");
     assert.equal(fields.description, "");
@@ -105,9 +97,6 @@ describe("structureJobWithModel", { concurrency: 1 }, () => {
   });
 
   it("sends the posting to Gemini flash-lite and keeps a verbatim description", async () => {
-    rememberKeys();
-    delete process.env.XAI_API_KEY;
-    process.env.GEMINI_API_KEY = FAKE_KEY;
     const description =
       "Own the payments ledger, mentor four engineers, and ship the due diligence research platform used by client teams.";
     const calls = stubFetch({
@@ -127,7 +116,7 @@ describe("structureJobWithModel", { concurrency: 1 }, () => {
         },
       ],
     });
-    const fields = await structureJobWithModel(SOURCE, "gemini", EMPTY_KEYS);
+    const fields = await structureJobWithModel(SOURCE, "gemini", GEMINI_KEYS);
     assert.equal(fields.company, "Harbour Cloud");
     assert.equal(fields.role, "");
     assert.equal(fields.description, description);
@@ -136,8 +125,6 @@ describe("structureJobWithModel", { concurrency: 1 }, () => {
   });
 
   it("rejects a caller who is not signed in", async () => {
-    rememberKeys();
-    process.env.XAI_API_KEY = FAKE_KEY;
     setSupabaseTestDoubles({
       createAuthClient: async () => null,
     });
@@ -147,12 +134,6 @@ describe("structureJobWithModel", { concurrency: 1 }, () => {
     );
   });
 });
-
-function rememberKeys(): void {
-  for (const key of KEYS) {
-    if (!savedKeys.has(key)) savedKeys.set(key, process.env[key]);
-  }
-}
 
 function stubFetch(payload: unknown): { url: string; init: RequestInit }[] {
   const calls: { url: string; init: RequestInit }[] = [];

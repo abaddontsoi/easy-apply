@@ -175,7 +175,6 @@ describe("auth routes", { concurrency: 1 }, () => {
   });
 
   it("serves session status, extension login tokens, and token refresh", async () => {
-    process.env.XAI_API_KEY = "system-grok-secret";
     const unconfigured = await readPayload(await session());
     assert.equal(unconfigured.configured, false);
     assert.equal(unconfigured.authenticated, false);

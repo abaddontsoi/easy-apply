@@ -44,8 +44,7 @@ export async function POST(request: Request) {
   const resolved = resolveModelKey(parsed.value.provider, keys);
   if (!resolved.value) {
     const code = resolved.source === "none" ? "missing" : "unauthorized";
-    const source = resolved.source === "user" ? "user" : "system";
-    const notice = fallbackNotice(parsed.value.provider, code, source);
+    const notice = fallbackNotice(parsed.value.provider, code);
     draft = revision.revision ? keepRevision(parsed.value, revision.revision, notice) : { ...draft, notice };
   } else {
     try {
@@ -64,8 +63,7 @@ export async function POST(request: Request) {
     } catch (error) {
       if (error instanceof UnauthenticatedError) return privateJson({ error: "請先登入。" }, 401);
       const code = error instanceof ModelError ? error.code : "unavailable";
-      const source = resolved.source === "user" ? "user" : "system";
-      const notice = fallbackNotice(parsed.value.provider, code, source);
+      const notice = fallbackNotice(parsed.value.provider, code);
       draft = revision.revision
         ? keepRevision(parsed.value, revision.revision, notice)
         : { ...composeStructured(parsed.value), notice };

@@ -74,21 +74,20 @@ export function resolveOwnedSecret(userValue: string, systemValue: string | unde
 
 export function resolveModelKey(provider: "grok" | "gemini", keys: ModelKeys = EMPTY_KEYS): ResolvedSecret {
   const userValue = provider === "grok" ? keys.grok : keys.gemini;
-  const systemValue = provider === "grok" ? process.env.XAI_API_KEY : process.env.GEMINI_API_KEY;
-  return resolveOwnedSecret(userValue, systemValue);
+  return resolveOwnedSecret(userValue, undefined);
 }
 
 export function describeKeys(keys: StoredKeys): SettingsView {
   return {
-    grok: describeField(keys.grok, process.env.XAI_API_KEY),
-    gemini: describeField(keys.gemini, process.env.GEMINI_API_KEY),
+    grok: describeField(keys.grok),
+    gemini: describeField(keys.gemini),
   };
 }
 
-function describeField(userValue: string, systemValue: string | undefined): KeyFieldStatus {
-  const resolved = resolveOwnedSecret(userValue, systemValue);
+function describeField(userValue: string): KeyFieldStatus {
+  const resolved = resolveOwnedSecret(userValue, undefined);
   if (resolved.source === "user") return { source: "user", mask: maskSecret(userValue) };
-  return { source: resolved.source, mask: "" };
+  return { source: "none", mask: "" };
 }
 
 function cleanSecret(value: string): string {
