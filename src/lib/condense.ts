@@ -169,5 +169,5 @@ function scoreLine(line: string): number {
 function isFatal(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const code = (error as { code?: unknown }).code;
-  return code === "unauthorized" || code === "unavailable";
+  return code === "unauthorized" || code === "unavailable" || code === "rate_limited";
 }

@@ -139,7 +139,7 @@ describe("draft route", { concurrency: 1 }, () => {
     assert.equal(invented.status, 200);
     const inventedBody = await readPayload(invented);
     assert.equal(inventedBody.mode, "structured");
-    assert.notEqual(inventedBody.notice, "");
+    assert.match(String(inventedBody.notice), /沒有的內容/);
     assert.doesNotMatch(String(inventedBody.letter), /Nobel|SpaceX/);
     assert.doesNotMatch(String(inventedBody.email), /Nobel|SpaceX/);
     assert.match(String(inventedBody.letter), /1,200 teams/);

@@ -28,8 +28,15 @@ export async function PATCH(request: Request, context: Context) {
   const parsed = parseSavedLetter(body.value);
   if (!parsed.ok) return privateJson({ error: parsed.error }, 400);
   const letter = parsed.value;
-  if (!draftIsGrounded(letter.resume, letter, `${letter.company}\n${letter.role}\n${letter.hiringManager}`)) {
-    return privateJson({ error: "這封信用了履歷裡沒有的內容，所以沒有存下來。" }, 400);
+  if (
+    !draftIsGrounded(
+      letter.resume,
+      letter,
+      `${letter.company}\n${letter.role}\n${letter.hiringManager}`,
+      letter.jobDescription,
+    )
+  ) {
+    return privateJson({ error: "這封信用了履歷和職缺裡沒有的內容，所以沒有存下來。" }, 400);
   }
   const saved = await saveLetter(session, id.id, letter, letter);
   if (saved instanceof Response) return saved;

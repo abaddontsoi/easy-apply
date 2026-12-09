@@ -53,7 +53,11 @@ describe("model helpers", { concurrency: 1 }, () => {
     assert.match(fallbackNotice("gemini", "unauthorized"), /設定頁/);
     assert.equal(fallbackNotice("gemini", "unauthorized").includes("GEMINI_API_KEY"), false);
     assert.match(fallbackNotice("gemini", "unavailable"), /Gemini 這次沒有完成/);
-    assert.match(fallbackNotice("grok", "bad_response"), /結構草稿/);
+    assert.match(fallbackNotice("grok", "bad_response"), /無法使用/);
+    assert.match(fallbackNotice("gemini", "ungrounded"), /沒有的內容/);
+    assert.match(fallbackNotice("grok", "rate_limited"), /太多請求/);
+    assert.notEqual(fallbackNotice("gemini", "unavailable"), fallbackNotice("gemini", "ungrounded"));
+    assert.notEqual(fallbackNotice("gemini", "unavailable"), fallbackNotice("gemini", "bad_response"));
   });
 
   it("parses a fenced Grok reply and clears the email when only a letter was requested", async () => {
@@ -142,12 +146,25 @@ describe("model helpers", { concurrency: 1 }, () => {
     const sent = JSON.parse(String(calls[0]?.init.body)) as {
       systemInstruction?: { parts?: { text?: string }[] };
       contents?: { parts?: { text?: string; inlineData?: unknown }[] }[];
-      generationConfig?: { temperature?: number; maxOutputTokens?: number; responseMimeType?: string };
+      generationConfig?: {
+        temperature?: number;
+        topP?: number;
+        topK?: number;
+        maxOutputTokens?: number;
+        responseMimeType?: string;
+        responseSchema?: { type?: string; required?: string[] };
+        thinkingConfig?: unknown;
+      };
     };
     assert.match(sent.systemInstruction?.parts?.[0]?.text ?? "", /^You write/);
-    assert.equal(sent.generationConfig?.temperature, 0.4);
+    assert.equal(sent.generationConfig?.temperature, undefined);
+    assert.equal(sent.generationConfig?.topP, undefined);
+    assert.equal(sent.generationConfig?.topK, undefined);
+    assert.equal(sent.generationConfig?.thinkingConfig, undefined);
     assert.equal(sent.generationConfig?.maxOutputTokens, 4000);
     assert.equal(sent.generationConfig?.responseMimeType, "application/json");
+    assert.equal(sent.generationConfig?.responseSchema?.type, "OBJECT");
+    assert.equal(sent.generationConfig?.responseSchema?.required?.includes("letter"), true);
     assert.equal(sent.contents?.[0]?.parts?.some((part) => part.inlineData != null), false);
     assert.equal(calls.length, 1);
   });
@@ -317,9 +334,15 @@ describe("model helpers", { concurrency: 1 }, () => {
     assert.ok(rewrite);
     assert.ok(letter);
     const rewriteBody = JSON.parse(String(rewrite?.init.body)) as {
-      generationConfig?: { temperature?: number; maxOutputTokens?: number; responseMimeType?: string };
+      generationConfig?: {
+        temperature?: number;
+        maxOutputTokens?: number;
+        responseMimeType?: string;
+        thinkingConfig?: unknown;
+      };
     };
-    assert.equal(rewriteBody.generationConfig?.temperature, 0.2);
+    assert.equal(rewriteBody.generationConfig?.temperature, undefined);
+    assert.equal(rewriteBody.generationConfig?.thinkingConfig, undefined);
     assert.equal(rewriteBody.generationConfig?.responseMimeType, undefined);
     assert.ok((rewriteBody.generationConfig?.maxOutputTokens ?? 0) < 4_000);
     assert.match(userText(letter), /Own the launch calendar/);
@@ -407,6 +430,18 @@ describe("model helpers", { concurrency: 1 }, () => {
       return true;
     });
 
+    let limited = 0;
+    globalThis.fetch = (async () => {
+      limited += 1;
+      return new Response("no", { status: 429 });
+    }) as typeof fetch;
+    await assert.rejects(writeWithModel(input()), (error: unknown) => {
+      assert.ok(error instanceof ModelError);
+      assert.equal(error.code, "rate_limited");
+      return true;
+    });
+    assert.equal(limited, 1);
+
     globalThis.fetch = (async () => {
       throw new Error("offline");
     }) as typeof fetch;
@@ -439,7 +474,7 @@ describe("model helpers", { concurrency: 1 }, () => {
     );
     await assert.rejects(writeWithModel(input({ format: "letter" })), (error: unknown) => {
       assert.ok(error instanceof ModelError);
-      assert.equal(error.code, "bad_response");
+      assert.equal(error.code, "ungrounded");
       return true;
     });
     assert.equal(missingFact.length, 2);
@@ -455,7 +490,7 @@ describe("model helpers", { concurrency: 1 }, () => {
     );
     await assert.rejects(writeWithModel(input({ format: "letter" })), (error: unknown) => {
       assert.ok(error instanceof ModelError);
-      assert.equal(error.code, "bad_response");
+      assert.equal(error.code, "ungrounded");
       return true;
     });
     assert.equal(inventedProse.length, 2);

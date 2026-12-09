@@ -103,7 +103,7 @@ describe("letter routes", { concurrency: 1 }, () => {
       ),
     );
     assert.equal(inventedFacts.status, 400);
-    assert.match(String((await readPayload(inventedFacts)).error), /履歷裡沒有/);
+    assert.match(String((await readPayload(inventedFacts)).error), /履歷和職缺裡沒有/);
     assert.equal(desk.rows.length, 0);
 
     const inventedProse = await createLetter(
