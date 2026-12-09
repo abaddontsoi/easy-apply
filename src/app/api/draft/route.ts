@@ -94,7 +94,7 @@ export async function POST(request: Request) {
 
 function keepRevision(input: DraftInput, revision: DraftRevision, notice: string): DraftOutput {
   const context = `${input.company}\n${input.role}\n${input.hiringManager}`;
-  if (!draftIsGrounded(input.resume, revision, context)) {
+  if (!draftIsGrounded(input.resume, revision, context, input.jobDescription)) {
     return { ...composeStructured(input), notice };
   }
   return {

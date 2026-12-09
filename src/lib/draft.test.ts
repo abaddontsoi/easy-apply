@@ -212,4 +212,64 @@ describe("draftIsGrounded", () => {
       false,
     );
   });
+
+  it("allows a multi-word name from the job description and rejects an invented number", () => {
+    const job = [
+      "Harbour Cloud is hiring an operations manager.",
+      "The team covers University of Hong Kong alumni.",
+      "Kubernetes experience running production clusters.",
+    ].join("\n");
+    assert.equal(
+      draftIsGrounded(
+        resume,
+        {
+          usedFacts: ["1,200 teams"],
+          letter: "I would like to join Harbour Cloud. I ran the quarterly launch calendar for a product used by 1,200 teams.",
+          email: "",
+        },
+        "",
+        job,
+      ),
+      true,
+    );
+    assert.equal(
+      draftIsGrounded(
+        resume,
+        {
+          usedFacts: ["1,200 teams"],
+          letter: "I studied at the University of Hong Kong and supported 1,200 teams.",
+          email: "",
+        },
+        "",
+        job,
+      ),
+      true,
+    );
+    assert.equal(
+      draftIsGrounded(
+        resume,
+        {
+          usedFacts: ["1,200 teams"],
+          letter: "I ran the quarterly launch calendar and grew revenue by 45% across 3,000 teams.",
+          email: "",
+        },
+        context,
+        job,
+      ),
+      false,
+    );
+    assert.equal(
+      draftIsGrounded(
+        resume,
+        {
+          usedFacts: ["1,200 teams"],
+          letter: "Kubernetes is the cluster tool I ran for 1,200 teams.",
+          email: "",
+        },
+        context,
+        job,
+      ),
+      false,
+    );
+  });
 });

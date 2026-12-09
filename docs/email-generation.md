@@ -22,7 +22,7 @@
 
 兩家模型都走 `writeWithModel`。登入失敗丟 `UnauthenticatedError`，此時不得發網路請求。金鑰是空字串時丟 `ModelError("unauthorized")`，同樣不得發請求。
 
-每次 HTTP 呼叫逾時 45 秒（`AbortSignal.timeout(45_000)`）。逾時、401、403、以及 400 且內容指出 API key 無效，都不重試，並視為金鑰被拒。其他非 2xx 也不重試。只有「有 2xx 但 JSON 不能用」才重試，而且只重試一次。
+每次 HTTP 呼叫逾時 45 秒（`AbortSignal.timeout(45_000)`）。逾時、401、403、429，以及 400 且內容指出 API key 無效，都不重試。401、403 與無效金鑰是 `unauthorized`。429 是 `rate_limited`。其他非 2xx、網路錯誤、逾時是 `unavailable`。只有「有 2xx 但 JSON 不能用」才重試，而且只重試一次。文稿裡的名稱或數字對不上材料時是 `ungrounded`，用另一句提示再試一次，第二次仍對不上就拋出。
 
 ### Gemini
 
@@ -37,14 +37,14 @@
   "systemInstruction": { "parts": [{ "text": "<SYSTEM 或 REVISE_SYSTEM>" }] },
   "contents": [{ "role": "user", "parts": [{ "text": "<userPrompt>" }] }],
   "generationConfig": {
-    "temperature": 0.4,
     "maxOutputTokens": 4000,
-    "responseMimeType": "application/json"
+    "responseMimeType": "application/json",
+    "responseSchema": { "type": "OBJECT" }
   }
 }
 ```
 
-`temperature` 與 `maxOutputTokens` 保持這兩個數字。讀取正文時跳過 `thought: true` 的 part，只拼接其餘 part 的 `text`。現有 `readGeminiContent` 已這樣做。
+不要送 `temperature`、`topP`、`topK` 或 `thinkingBudget`。`gemini-3.5-flash-lite` 對這些欄位回 HTTP 400，有效的使用者金鑰也寫不出信。`maxOutputTokens` 維持 4000。JSON 請求要帶 `responseSchema`，型別用 `OBJECT`、`STRING`、`ARRAY`。壓縮原文的請求不帶 `responseMimeType`。讀取正文時跳過 `thought: true` 的 part，只拼接其餘 part 的 `text`。現有 `readGeminiContent` 已這樣做。
 
 ### Grok
 
@@ -182,6 +182,9 @@ The previous reply was unusable. Return one JSON object. subject, and the prose 
 - `letter`、`email`、`subject` 去掉 NUL，截到 8,000；主旨再截到 180。
 - `usedFacts`、`omissions` 只留字串，每條 240 字，最多 8 條。
 - 成功時 `mode` 是 `"model"`，`notice` 是空字串。
+- `usedFacts` 每一條都要能在履歷裡找到。
+- 信和電郵裡的專有名詞要出現在履歷、公司、職位、收件人，或職缺說明裡的多字名稱（例如 `Harbour Cloud`、`University of Hong Kong`）。職缺裡單獨一個大寫字，例如要求的工具名稱，不算允許的名稱。
+- 信和電郵裡的數字（含千分位與百分號）要原樣出現在履歷、公司、職位、收件人或職缺說明。對不上是 `ungrounded`，不是 `bad_response`。
 
 ## 空欄重試
 
@@ -189,12 +192,13 @@ The previous reply was unusable. Return one JSON object. subject, and the prose 
 
 1. 第一次呼叫，不帶 extra hint。
 2. 若丟出的是 `ModelError("bad_response")`，用同一把金鑰、同一份 system prompt 再呼叫一次，並帶上上面那句重試提示。
-3. 第二次仍是 `bad_response`，把這個錯誤拋出。
-4. `unauthorized`、`unavailable`、`UnauthenticatedError` 立刻拋出，不發第二次。
+3. 若丟出的是 `ModelError("ungrounded")`，同樣再呼叫一次，但提示改為要求刪掉材料裡沒有的名稱或數字。
+4. 第二次仍失敗，把這個錯誤拋出。不再發第三次。
+5. `unauthorized`、`unavailable`、`rate_limited`、`UnauthenticatedError` 立刻拋出，不發第二次。
 
 路由層維持現狀。`writeWithModel` 拋錯時，`src/app/api/draft/route.ts` 用 `composeStructured` 覆寫草稿，並寫上 `fallbackNotice`。結構草稿的 `mode` 是 `"structured"`。這次不要記成模型成功。
 
-401 與 403 對應 `unauthorized`。其餘非 2xx、網路錯誤、逾時對應 `unavailable`。JSON 不是物件、或必填正文是空的，對應 `bad_response`。
+401 與 403 對應 `unauthorized`。429 對應 `rate_limited`。其餘非 2xx、網路錯誤、逾時對應 `unavailable`。JSON 不是物件、或必填正文是空的，對應 `bad_response`。名稱或數字對不上材料，對應 `ungrounded`。這五種失敗的 `fallbackNotice` 用不同句子。
 
 ## 修訂請求
 
@@ -236,7 +240,7 @@ export async function writeWithModel(
 
 單元測試在 `src/lib/models.test.ts`，沿用現有的 `stubFetch`。
 
-- Gemini 成功時，請求含 `systemInstruction`、`temperature: 0.4`、`maxOutputTokens: 4000`、`responseMimeType: "application/json"`，而且沒有 `inlineData`。
+- Gemini 成功時，請求含 `systemInstruction`、`maxOutputTokens: 4000`、`responseMimeType: "application/json"`、`responseSchema`，不含 `temperature`、`topP`、`topK`、`thinkingBudget`，而且沒有 `inlineData`。
 - 第一個 Gemini 回覆是 `"not json"`，第二個回覆是合法電郵 JSON：呼叫兩次，結果 `mode === "model"`。
 - 兩次都是壞 JSON：拋 `ModelError`，`code === "bad_response"`，`fetch` 恰好兩次。
 - 第一次 401：拋 `unauthorized`，`fetch` 恰好一次。

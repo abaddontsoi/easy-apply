@@ -223,22 +223,54 @@ const ORDINARY_OPENER = new Set(
   ),
 );
 
+const NAME_PHRASE =
+  /\b[A-Z][A-Za-z0-9+.#-]{2,}(?:(?:\s+(?:of|and|the|&)\s+|\s+)[A-Z][A-Za-z0-9+.#-]{2,})+\b/g;
+const NUMBER_TOKEN = /(?<![A-Za-z0-9])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?(?![A-Za-z0-9])/g;
+const NAME_JOINER = new Set(["of", "and", "the", "&"]);
+
 /**
  * A draft is grounded when every cited fact is copied from the résumé,
- * and every proper noun in the letter or email already appears there
- * or in the role being applied for.
+ * every proper noun already appears in the résumé, the company, the role,
+ * the hiring manager, or a multi-word name in the job description,
+ * and every number already appears in one of those sources.
+ * A single capitalized word in the job description, such as a required tool,
+ * does not become an allowed claim.
  * A capitalized ordinary word at the start of a sentence is not a proper noun.
  */
 export function draftIsGrounded(
   resume: string,
   draft: { usedFacts: string[]; letter: string; email: string },
   context = "",
+  jobDescription = "",
 ): boolean {
   if (!factsAppearInResume(resume, draft.usedFacts)) return false;
+  const prose = `${draft.letter}\n${draft.email}`;
   const haystack = `${resume}\n${context}`;
-  return properNouns(`${draft.letter}\n${draft.email}`).every(
-    (token) => SALUTATION.has(token.toLowerCase()) || textHasToken(haystack, token),
+  const jobNames = namesInJob(jobDescription);
+  const nounsSupported = properNouns(prose).every(
+    (token) =>
+      SALUTATION.has(token.toLowerCase()) ||
+      textHasToken(haystack, token) ||
+      jobNames.has(token.toLowerCase()),
   );
+  if (!nounsSupported) return false;
+  const allowedNumbers = new Set(numberTokens(`${haystack}\n${jobDescription}`));
+  return numberTokens(prose).every((token) => allowedNumbers.has(token));
+}
+
+function namesInJob(job: string): Set<string> {
+  const names = new Set<string>();
+  for (const match of job.matchAll(NAME_PHRASE)) {
+    for (const token of match[0].split(/\s+/)) {
+      const lower = token.toLowerCase();
+      if (!NAME_JOINER.has(lower)) names.add(lower);
+    }
+  }
+  return names;
+}
+
+function numberTokens(text: string): string[] {
+  return [...text.matchAll(NUMBER_TOKEN)].map((match) => match[0].replace(/,/g, ""));
 }
 
 function factsAppearInResume(resume: string, facts: string[]): boolean {

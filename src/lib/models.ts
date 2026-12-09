@@ -10,6 +10,30 @@ const GEMINI_MODEL = "gemini-3.5-flash-lite";
 const GROK_ENDPOINT = "https://api.x.ai/v1/chat/completions";
 const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
+const LETTER_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    subject: { type: "STRING" },
+    letter: { type: "STRING" },
+    email: { type: "STRING" },
+    usedFacts: { type: "ARRAY", items: { type: "STRING" } },
+    omissions: { type: "ARRAY", items: { type: "STRING" } },
+  },
+  required: ["subject", "letter", "email", "usedFacts", "omissions"],
+  propertyOrdering: ["subject", "letter", "email", "usedFacts", "omissions"],
+};
+
+const STRUCTURE_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    company: { type: "STRING" },
+    role: { type: "STRING" },
+    description: { type: "STRING" },
+  },
+  required: ["company", "role", "description"],
+  propertyOrdering: ["company", "role", "description"],
+};
+
 const LENGTH_GUIDE: Record<Length, string> = {
   email: "about 120 words, or about 220 Chinese characters",
   letter: "about 280 words, or about 500 Chinese characters",
@@ -33,9 +57,9 @@ export function providerReady(provider: Provider, keys: ModelKeys = EMPTY_KEYS):
 }
 
 export class ModelError extends Error {
-  readonly code: "unauthorized" | "unavailable" | "bad_response";
+  readonly code: "unauthorized" | "unavailable" | "rate_limited" | "bad_response" | "ungrounded";
 
-  constructor(code: "unauthorized" | "unavailable" | "bad_response") {
+  constructor(code: "unauthorized" | "unavailable" | "rate_limited" | "bad_response" | "ungrounded") {
     super(code);
     this.name = "ModelError";
     this.code = code;
@@ -51,6 +75,9 @@ export type ModelRevision = {
 
 const RETRY_HINT =
   "The previous reply was unusable. Return one JSON object. subject, and the prose required by Format, must be non-empty.";
+
+const GROUND_HINT =
+  "The previous reply used a name or number that is not in the résumé, and is not a multi-word name in the job description. Remove it. Return one JSON object. subject, and the prose required by Format, must be non-empty.";
 
 export async function writeWithModel(
   input: DraftInput,
@@ -72,9 +99,15 @@ export async function writeWithModel(
   try {
     return await completeOnce(input, key, system, userText);
   } catch (error) {
-    if (!(error instanceof ModelError) || error.code !== "bad_response") throw error;
+    if (!(error instanceof ModelError)) throw error;
+    if (error.code === "bad_response") {
+      return completeOnce(input, key, system, `${userText}\n\n${RETRY_HINT}`);
+    }
+    if (error.code === "ungrounded") {
+      return completeOnce(input, key, system, `${userText}\n\n${GROUND_HINT}`);
+    }
+    throw error;
   }
-  return completeOnce(input, key, system, `${userText}\n\n${RETRY_HINT}`);
 }
 
 const STRUCTURE_SYSTEM = `You extract three fields from a job posting.
@@ -134,15 +167,7 @@ async function structureOnce(
             "content-type": "application/json",
             "x-goog-api-key": key,
           },
-          {
-            systemInstruction: { parts: [{ text: STRUCTURE_SYSTEM }] },
-            contents: [{ role: "user", parts: [{ text: userText }] }],
-            generationConfig: {
-              temperature: 0,
-              maxOutputTokens: 4000,
-              responseMimeType: "application/json",
-            },
-          },
+          geminiRequest(STRUCTURE_SYSTEM, userText, 4000, STRUCTURE_SCHEMA),
         );
   const reply = provider === "grok" ? readChatContent(payload) : readGeminiContent(payload);
   const parsed = parseModelJson(reply);
@@ -158,11 +183,19 @@ export function fallbackNotice(
     const name = provider === "grok" ? "Grok" : "Gemini";
     return `尚未連接 ${name}，所以這是結構草稿。句子來自履歷原文，不會補上沒有的成就。`;
   }
+  const name = provider === "grok" ? "Grok" : "Gemini";
   if (code === "unauthorized") {
-    const name = provider === "grok" ? "Grok" : "Gemini";
     return `${name} 沒有接受你在設定頁儲存的金鑰，所以改用結構草稿。`;
   }
-  const name = provider === "grok" ? "Grok" : "Gemini";
+  if (code === "rate_limited") {
+    return `${name} 這次收到太多請求，所以改用結構草稿。請稍後再寫。`;
+  }
+  if (code === "ungrounded") {
+    return `${name} 寫了履歷和職缺裡沒有的內容，所以改用結構草稿。`;
+  }
+  if (code === "bad_response") {
+    return `${name} 回傳的內容無法使用，所以改用結構草稿。`;
+  }
   return `${name} 這次沒有完成，所以改用結構草稿。句子仍來自履歷原文。`;
 }
 
@@ -196,15 +229,7 @@ async function completeOnce(
             "content-type": "application/json",
             "x-goog-api-key": key,
           },
-          {
-            systemInstruction: { parts: [{ text: system }] },
-            contents: [{ role: "user", parts: [{ text: userText }] }],
-            generationConfig: {
-              temperature: 0.4,
-              maxOutputTokens: 4000,
-              responseMimeType: "application/json",
-            },
-          },
+          geminiRequest(system, userText, 4000, LETTER_SCHEMA),
         );
   const text = input.provider === "grok" ? readChatContent(payload) : readGeminiContent(payload);
   const parsed = parseModelJson(text);
@@ -243,16 +268,25 @@ async function completeText(
             "content-type": "application/json",
             "x-goog-api-key": key,
           },
-          {
-            systemInstruction: { parts: [{ text: system }] },
-            contents: [{ role: "user", parts: [{ text: userText }] }],
-            generationConfig: {
-              temperature: 0.2,
-              maxOutputTokens: maxTokens,
-            },
-          },
+          geminiRequest(system, userText, maxTokens),
         );
   return provider === "grok" ? readChatContent(payload) : readGeminiContent(payload);
+}
+
+function geminiRequest(
+  system: string,
+  userText: string,
+  maxTokens: number,
+  schema?: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    systemInstruction: { parts: [{ text: system }] },
+    contents: [{ role: "user", parts: [{ text: userText }] }],
+    generationConfig: {
+      maxOutputTokens: maxTokens,
+      ...(schema ? { responseMimeType: "application/json", responseSchema: schema } : {}),
+    },
+  };
 }
 
 async function postJson(
@@ -272,6 +306,7 @@ async function postJson(
     throw new ModelError("unavailable");
   }
   if (response.status === 401 || response.status === 403) throw new ModelError("unauthorized");
+  if (response.status === 429) throw new ModelError("rate_limited");
   if (response.status === 400) {
     const detail = await response.text().catch(() => "");
     if (/API_KEY_INVALID|API key not valid|API key expired/i.test(detail)) {
@@ -429,8 +464,8 @@ function normalizeModel(input: DraftInput, raw: Record<string, unknown>): DraftO
     email: needsEmail ? email : "",
   };
   const context = `${input.company}\n${input.role}\n${input.hiringManager}`;
-  if (!draftIsGrounded(input.resume, stored, context)) {
-    throw new ModelError("bad_response");
+  if (!draftIsGrounded(input.resume, stored, context, input.jobDescription)) {
+    throw new ModelError("ungrounded");
   }
   return {
     mode: "model",

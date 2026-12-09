@@ -23,7 +23,7 @@ export async function POST(request: Request) {
   if (!parsed.ok) return privateJson({ error: parsed.error }, 400);
   const { letterId, ...letter } = parsed.value;
   if (!letterIsGrounded(letter)) {
-    return privateJson({ error: "這封信用了履歷裡沒有的內容，所以沒有存下來。" }, 400);
+    return privateJson({ error: "這封信用了履歷和職缺裡沒有的內容，所以沒有存下來。" }, 400);
   }
   const saved = await saveLetter(session, letterId, letter, letter);
   if (saved instanceof Response) return saved;
@@ -32,6 +32,7 @@ export async function POST(request: Request) {
 
 function letterIsGrounded(letter: {
   resume: string;
+  jobDescription: string;
   company: string;
   role: string;
   hiringManager: string;
@@ -39,5 +40,10 @@ function letterIsGrounded(letter: {
   letter: string;
   email: string;
 }): boolean {
-  return draftIsGrounded(letter.resume, letter, `${letter.company}\n${letter.role}\n${letter.hiringManager}`);
+  return draftIsGrounded(
+    letter.resume,
+    letter,
+    `${letter.company}\n${letter.role}\n${letter.hiringManager}`,
+    letter.jobDescription,
+  );
 }
