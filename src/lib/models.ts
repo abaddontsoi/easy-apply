@@ -327,6 +327,7 @@ Use only facts that appear in the résumé. Never invent employers, titles, date
 If a job requirement is not supported by the résumé, put a short phrase for it in omissions and do not claim it in the prose.
 Do not flatter. Do not use the words passionate, dynamic, synergy, leverage, or "I am writing to express".
 Write in the requested language. Plain text only, no markdown.
+In letter and email, put each sentence on its own line. Separate the salutation, the body, and the sign-off with a blank line.
 Return a JSON object with keys subject, letter, email, usedFacts, omissions.
 usedFacts is an array of short phrases copied from the résumé.
 omissions is an array of requirements you could not support.
@@ -341,6 +342,7 @@ Use only facts that appear in the résumé. Never invent employers, titles, date
 If a job requirement is not supported by the résumé, put a short phrase for it in omissions and do not claim it in the prose.
 Do not flatter. Do not use the words passionate, dynamic, synergy, leverage, or "I am writing to express".
 Write in the requested language. Plain text only, no markdown.
+In letter and email, put each sentence on its own line. Separate the salutation, the body, and the sign-off with a blank line.
 Return a JSON object with keys subject, letter, email, usedFacts, omissions.
 usedFacts is an array of short phrases copied from the résumé.
 omissions is an array of requirements you could not support.
@@ -450,8 +452,8 @@ function parseModelJson(content: string): Record<string, unknown> | null {
 }
 
 function normalizeModel(input: DraftInput, raw: Record<string, unknown>): DraftOutput {
-  const letter = clipProse(raw.letter);
-  const email = clipProse(raw.email);
+  const letter = shapeProse(clipProse(raw.letter));
+  const email = shapeProse(clipProse(raw.email));
   const needsLetter = input.format !== "email";
   const needsEmail = input.format !== "letter";
   if ((needsLetter && !letter) || (needsEmail && !email)) {
@@ -481,6 +483,37 @@ function normalizeModel(input: DraftInput, raw: Record<string, unknown>): DraftO
 function clipProse(value: unknown): string {
   if (typeof value !== "string") return "";
   return value.replace(/\u0000/g, "").trim().slice(0, 8_000);
+}
+
+const SIGN_OFF = "(?:Sincerely|Best regards|Kind regards|Yours sincerely|Warmly|Respectfully|Cordially),";
+
+export function shapeProse(value: string): string {
+  const text = value
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .replace(/\\n/g, "\n")
+    .trim();
+  if (!text || text.includes("\n")) return text;
+  let next = text;
+  next = next.replace(/(Dear [^,]{1,80},)\s*/, "$1\n\n");
+  next = next.replace(new RegExp(`\\s*(${SIGN_OFF})`), "\n\n$1");
+  next = next.replace(new RegExp(`(${SIGN_OFF})\\s+`), "$1\n");
+  next = next.replace(/((?:[^\s：]{1,12}您好|敬啟者)：)\s*/, "$1\n\n");
+  next = next.replace(/(?<=[。！？.!?])\s*(此致)/, "\n\n$1");
+  next = next.replace(/此致\s*敬禮/, "此致\n敬禮");
+  next = next.replace(/(敬禮)\s+/, "$1\n");
+  return next
+    .split("\n")
+    .map((line) => {
+      const sentences = line
+        .split(/(?<=[。！？])\s*|(?<=[a-z0-9][.!?])\s+(?=[A-Z\u4e00-\u9fff])/)
+        .map((sentence) => sentence.trim())
+        .filter(Boolean);
+      return sentences.length > 1 ? sentences.join("\n") : line;
+    })
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function clipList(value: unknown): string[] {
