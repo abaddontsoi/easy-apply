@@ -74,6 +74,7 @@ Use only facts that appear in the résumé. Never invent employers, titles, date
 If a job requirement is not supported by the résumé, put a short phrase for it in omissions and do not claim it in the prose.
 Do not flatter. Do not use the words passionate, dynamic, synergy, leverage, or "I am writing to express".
 Write in the requested language. Plain text only, no markdown.
+In letter and email, put each sentence on its own line. Separate the salutation, the body, and the sign-off with a blank line.
 Return a JSON object with keys subject, letter, email, usedFacts, omissions.
 usedFacts is an array of short phrases copied from the résumé.
 omissions is an array of requirements you could not support.
@@ -92,6 +93,7 @@ Use only facts that appear in the résumé. Never invent employers, titles, date
 If a job requirement is not supported by the résumé, put a short phrase for it in omissions and do not claim it in the prose.
 Do not flatter. Do not use the words passionate, dynamic, synergy, leverage, or "I am writing to express".
 Write in the requested language. Plain text only, no markdown.
+In letter and email, put each sentence on its own line. Separate the salutation, the body, and the sign-off with a blank line.
 Return a JSON object with keys subject, letter, email, usedFacts, omissions.
 usedFacts is an array of short phrases copied from the résumé.
 omissions is an array of requirements you could not support.

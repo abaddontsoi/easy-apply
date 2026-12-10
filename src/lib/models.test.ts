@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import type { DraftInput } from "./draft";
 import { EMPTY_KEYS, type ModelKeys } from "./credentials";
-import { fallbackNotice, ModelError, providerReady, providerStatus, writeWithModel as callModel } from "./models";
+import { fallbackNotice, ModelError, providerReady, providerStatus, shapeProse, writeWithModel as callModel } from "./models";
 import { UnauthenticatedError } from "./session";
 import { allowServiceUserForTests, setSupabaseTestDoubles } from "./supabase";
 
@@ -44,6 +44,18 @@ describe("model helpers", { concurrency: 1 }, () => {
     assert.equal(providerReady("gemini"), false);
     assert.equal(providerStatus({ grok: "user-owned-key", gemini: "" }).grok, true);
     assert.equal(providerStatus({ grok: "", gemini: FAKE_KEY }).gemini, true);
+  });
+
+  it("splits a one-line letter into a salutation, sentences, and a sign-off", () => {
+    const english = shapeProse(
+      "Dear Hiring Manager, I ran the quarterly launch calendar for a product used by 1,200 teams. I kept the shared risk log. Sincerely, Chloe Chan",
+    );
+    assert.match(english, /^Dear Hiring Manager,\n\nI ran/);
+    assert.match(english, /teams\.\nI kept/);
+    assert.match(english, /log\.\n\nSincerely,\nChloe Chan$/);
+    const chinese = shapeProse("敬啟者：我想應徵這個職位。我負責每季發布日曆。此致敬禮 陳小美");
+    assert.match(chinese, /^敬啟者：\n\n我想應徵這個職位。\n我負責每季發布日曆。\n\n此致\n敬禮\n陳小美$/);
+    assert.equal(shapeProse("Dear Hiring Manager,\n\nAlready broken."), "Dear Hiring Manager,\n\nAlready broken.");
   });
 
   it("describes a missing key, a rejected key, and an unavailable model", () => {
