@@ -28,7 +28,7 @@ export function SetupScreen({
         <h2 className="font-serif text-xl">先接上 Supabase</h2>
         <ol className="grid list-decimal gap-2 pl-5 text-sm leading-6">
           <li>
-            在 Supabase 建立專案，於 SQL Editor 依序執行 supabase/migrations 裡的 0001_letters.sql、0002_lock_letters.sql、0003_user_secrets.sql、0004_resumes.sql、0005_keywords.sql。
+            在 Supabase 建立專案，於 SQL Editor 依序執行 supabase/migrations 裡的 0001_letters.sql、0002_lock_letters.sql、0003_user_secrets.sql、0004_resumes.sql、0005_keywords.sql、0006_gemini_retries.sql。
           </li>
           <li>在 Authentication 開啟 Email。Site URL 填 Railway 給這個服務的網址。</li>
           <li>在 API Keys 建立 publishable key 與這個服務專用的 secret key，並停用 legacy anon 與 service_role。不要填 eyJ 開頭的舊金鑰。</li>

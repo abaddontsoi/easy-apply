@@ -22,7 +22,7 @@
 
 兩家模型都走 `writeWithModel`。登入失敗丟 `UnauthenticatedError`，此時不得發網路請求。金鑰是空字串時丟 `ModelError("unauthorized")`，同樣不得發請求。
 
-每次 HTTP 呼叫逾時 45 秒（`AbortSignal.timeout(45_000)`）。逾時、401、403、429，以及 400 且內容指出 API key 無效，都不重試。401、403 與無效金鑰是 `unauthorized`。429 是 `rate_limited`。其他非 2xx、網路錯誤、逾時是 `unavailable`。只有「有 2xx 但 JSON 不能用」才重試，而且只重試一次。文稿裡的名稱或數字對不上材料時是 `ungrounded`，用另一句提示再試一次，第二次仍對不上就拋出。
+每次 HTTP 呼叫逾時 45 秒（`AbortSignal.timeout(45_000)`）。401、403 與 400 且內容指出 API key 無效對應 `unauthorized`，兩家模型都不重試。429 是 `rate_limited`。其他非 2xx、網路錯誤、逾時是 `unavailable`。Grok 只在 `bad_response`（有 2xx 但 JSON 不能用）或 `ungrounded`（名稱或數字對不上材料）時重試一次。Gemini 遇到除 `unauthorized` 以外的生成失敗（`unavailable`、`rate_limited`、`bad_response`、`ungrounded`）時會自動重試，重試次數可在設定頁修改（0–10，預設 3 次，存於 `user_secrets.gemini_retries`）。
 
 ### Gemini
 
@@ -193,10 +193,10 @@ The previous reply was unusable. Return one JSON object. subject, and the prose 
 把 Grok 與 Gemini 的單次請求收成一個內部函式，例如 `completeOnce(input, key, extraHint?)`。`writeWithModel` 的流程：
 
 1. 第一次呼叫，不帶 extra hint。
-2. 若丟出的是 `ModelError("bad_response")`，用同一把金鑰、同一份 system prompt 再呼叫一次，並帶上上面那句重試提示。
-3. 若丟出的是 `ModelError("ungrounded")`，同樣再呼叫一次，但提示改為要求刪掉材料裡沒有的名稱或數字。
-4. 第二次仍失敗，把這個錯誤拋出。不再發第三次。
-5. `unauthorized`、`unavailable`、`rate_limited`、`UnauthenticatedError` 立刻拋出，不發第二次。
+2. 若丟出的是 `ModelError("bad_response")`，帶上上面那句重試提示再呼叫。
+3. 若丟出的是 `ModelError("ungrounded")`，提示改為要求刪掉材料裡沒有的名稱或數字再呼叫。
+4. Grok 最多重試 1 次，且 `unauthorized`、`unavailable`、`rate_limited` 立刻拋出。
+5. Gemini 最多重試 `geminiRetries` 次（預設 3 次；設為 0 則不重試），涵蓋 `unavailable`、`rate_limited`、`bad_response`、`ungrounded`；`unauthorized` 與 `UnauthenticatedError` 仍立刻拋出，不重試。
 
 路由層維持現狀。`writeWithModel` 拋錯時，`src/app/api/draft/route.ts` 用 `composeStructured` 覆寫草稿，並寫上 `fallbackNotice`。結構草稿的 `mode` 是 `"structured"`。這次不要記成模型成功。
 
@@ -244,9 +244,8 @@ export async function writeWithModel(
 
 - Gemini 成功時，請求含 `systemInstruction`、`maxOutputTokens: 4000`、`responseMimeType: "application/json"`、`responseSchema`，不含 `temperature`、`topP`、`topK`、`thinkingBudget`，而且沒有 `inlineData`。
 - 第一個 Gemini 回覆是 `"not json"`，第二個回覆是合法電郵 JSON：呼叫兩次，結果 `mode === "model"`。
-- 兩次都是壞 JSON：拋 `ModelError`，`code === "bad_response"`，`fetch` 恰好兩次。
+- Gemini 連續壞 JSON 或網路/5xx 失敗：預設重試 3 次（`fetch` 共 4 次），之後拋出對應的 `ModelError`；可由 `keys.geminiRetries` 改為自訂次數（含 `0` 不重試）。
 - 第一次 401：拋 `unauthorized`，`fetch` 恰好一次。
-- 第一次逾時（`fetch` reject 或 `AbortSignal`）：拋 `unavailable`，`fetch` 恰好一次。
 - `revision.instruction` 有值時，system 文字含 `You revise`，user 文字含現有正文和指示。
 - `format: "letter"` 時，模型回傳的 `email` 仍被清空。
 
