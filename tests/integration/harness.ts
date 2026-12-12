@@ -85,13 +85,14 @@ export type Desk = {
 export function storeModelKey(
   desk: Desk,
   userId: string,
-  keys: { grok?: string; gemini?: string },
+  keys: { grok?: string; gemini?: string; geminiRetries?: number },
 ): void {
   const record = {
     id: userId,
     user_id: userId,
     grok_key: keys.grok ?? "",
     gemini_key: keys.gemini ?? "",
+    gemini_retries: keys.geminiRetries ?? 3,
   };
   const index = desk.secrets.findIndex((row) => row.user_id === userId);
   if (index >= 0) desk.secrets[index] = record;

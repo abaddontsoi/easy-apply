@@ -10,7 +10,7 @@ import { navigateHash, usePathname } from "@/extension/navigation-shim";
 import { CAPTURED_JOB_STORAGE_KEY, takeCapturedJob, takeDeskHandoff } from "@/extension/storage";
 import { preferredCaptureProvider, structureCapturedJob } from "@/extension/structure-capture";
 import { captureActiveTabJob } from "@/extension/tab-capture";
-import type { SettingsView } from "@/lib/credentials";
+import { DEFAULT_GEMINI_RETRIES, normalizeGeminiRetries, type SettingsView } from "@/lib/credentials";
 import type { Provider } from "@/lib/draft";
 import { storeSelectedJob } from "@/lib/selected-job";
 import { ScanText } from "lucide-react";
@@ -159,8 +159,12 @@ function ExtensionSettingsView({ session }: { session: ReadySession }) {
           : null;
       const keys: SettingsView =
         settingsBody && settingsBody.grok && settingsBody.gemini
-          ? settingsBody
-          : { grok: { source: "none", mask: "" }, gemini: { source: "none", mask: "" } };
+          ? { ...settingsBody, geminiRetries: normalizeGeminiRetries(settingsBody.geminiRetries) }
+          : {
+              grok: { source: "none", mask: "" },
+              gemini: { source: "none", mask: "" },
+              geminiRetries: DEFAULT_GEMINI_RETRIES,
+            };
       setLoaded({
         resume,
         resumeWarning: resumeRes?.ok ? "" : "讀不到履歷。",

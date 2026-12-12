@@ -277,4 +277,55 @@ describe("draft route", { concurrency: 1 }, () => {
     assert.match(String((await readPayload(response)).error), /300/);
     assert.equal(desk.rows.length, 0);
   });
+
+  it("retries Gemini generation up to the user's configured retry setting", async () => {
+    configureTestEnv();
+    const desk = installDesk([USER_A]);
+    storeModelKey(desk, USER_A.id, { gemini: FAKE_KEY, geminiRetries: 2 });
+    let attempts = 0;
+    globalThis.fetch = (async () => {
+      attempts += 1;
+      if (attempts <= 2) return new Response("overloaded", { status: 503 });
+      return Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    subject: "Application for Operations Manager",
+                    letter: "Ran the quarterly launch calendar for a B2B workflow product used by 1,200 teams.",
+                    email: "",
+                    usedFacts: ["1,200 teams"],
+                    omissions: [],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      });
+    }) as typeof fetch;
+
+    const recovered = await draft(
+      jsonRequest("http://127.0.0.1/api/draft", letterBody({ provider: "gemini", format: "letter" })),
+    );
+    assert.equal(recovered.status, 200);
+    const recoveredBody = await readPayload(recovered);
+    assert.equal(recoveredBody.mode, "model");
+    assert.equal(attempts, 3);
+
+    attempts = 0;
+    globalThis.fetch = (async () => {
+      attempts += 1;
+      return new Response("overloaded", { status: 503 });
+    }) as typeof fetch;
+    const exhausted = await draft(
+      jsonRequest("http://127.0.0.1/api/draft", letterBody({ provider: "gemini", format: "letter" })),
+    );
+    assert.equal(exhausted.status, 200);
+    const exhaustedBody = await readPayload(exhausted);
+    assert.equal(exhaustedBody.mode, "structured");
+    assert.equal(attempts, 3);
+  });
 });

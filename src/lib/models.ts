@@ -1,6 +1,6 @@
 import { fitSources } from "@/lib/condense";
 import { composeStructured } from "@/lib/compose";
-import { EMPTY_KEYS, resolveModelKey, type ModelKeys } from "@/lib/credentials";
+import { EMPTY_KEYS, normalizeGeminiRetries, resolveModelKey, type ModelKeys } from "@/lib/credentials";
 import { draftIsGrounded, type DraftInput, type DraftOutput, type Length, type Provider } from "@/lib/draft";
 import { authenticateCaller } from "@/lib/session";
 import { groundJobFields, type StructuredJobFields } from "@/lib/structure-job";
@@ -88,26 +88,21 @@ export async function writeWithModel(
   const resolved = resolveModelKey(input.provider, keys);
   const key = resolved.value;
   if (!key) throw new ModelError("unauthorized");
+  const retries = retryLimit(input.provider, keys);
   const system = revision ? REVISE_SYSTEM : SYSTEM;
   const fitted = await fitSources(input.resume, input.jobDescription, (prompt, user, maxTokens) =>
-    completeText(input.provider, key, prompt, user, maxTokens),
+    runWithRetry(input.provider, retries, () => completeText(input.provider, key, prompt, user, maxTokens)),
   );
   const userText = userPrompt(
     { ...input, resume: fitted.resume, jobDescription: fitted.jobDescription },
     revision,
   );
-  try {
-    return await completeOnce(input, key, system, userText);
-  } catch (error) {
-    if (!(error instanceof ModelError)) throw error;
-    if (error.code === "bad_response") {
-      return completeOnce(input, key, system, `${userText}\n\n${RETRY_HINT}`);
-    }
-    if (error.code === "ungrounded") {
-      return completeOnce(input, key, system, `${userText}\n\n${GROUND_HINT}`);
-    }
-    throw error;
-  }
+  return runWithRetry(
+    input.provider,
+    retries,
+    (hint) => completeOnce(input, key, system, hint ? `${userText}\n\n${hint}` : userText),
+    { bad_response: RETRY_HINT, ungrounded: GROUND_HINT },
+  );
 }
 
 const STRUCTURE_SYSTEM = `You extract three fields from a job posting.
@@ -129,12 +124,40 @@ export async function structureJobWithModel(
   const key = resolveModelKey(provider, keys).value;
   if (!key) throw new ModelError("unauthorized");
   const userText = ["Source text:", '"""', text.slice(0, 20_000), '"""'].join("\n");
-  try {
-    return await structureOnce(text, provider, key, userText);
-  } catch (error) {
-    if (!(error instanceof ModelError) || error.code !== "bad_response") throw error;
+  return runWithRetry(
+    provider,
+    retryLimit(provider, keys),
+    (hint) => structureOnce(text, provider, key, hint ? `${userText}\n\n${hint}` : userText),
+    { bad_response: STRUCTURE_RETRY },
+  );
+}
+
+function retryLimit(provider: Provider, keys: ModelKeys): number {
+  return provider === "gemini" ? normalizeGeminiRetries(keys.geminiRetries) : 1;
+}
+
+async function runWithRetry<T>(
+  provider: Provider,
+  retries: number,
+  step: (hint: string) => Promise<T>,
+  hints: Partial<Record<ModelError["code"], string>> = {},
+): Promise<T> {
+  let hint = "";
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await step(hint);
+    } catch (error) {
+      if (
+        !(error instanceof ModelError) ||
+        attempt >= retries ||
+        error.code === "unauthorized" ||
+        (provider !== "gemini" && !(error.code in hints))
+      ) {
+        throw error;
+      }
+      hint = hints[error.code] ?? hint;
+    }
   }
-  return structureOnce(text, provider, key, `${userText}\n\n${STRUCTURE_RETRY}`);
 }
 
 async function structureOnce(

@@ -3,7 +3,13 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { KeySource, SettingsView } from "@/lib/credentials";
+import {
+  DEFAULT_GEMINI_RETRIES,
+  MAX_GEMINI_RETRIES,
+  type KeyPatch,
+  type KeySource,
+  type SettingsView,
+} from "@/lib/credentials";
 import { useState, type FormEvent } from "react";
 
 const FIELDS = [
@@ -22,11 +28,12 @@ export function SettingsForm({
 }) {
   const [status, setStatus] = useState(initial);
   const [draft, setDraft] = useState<Record<FieldId, string>>({ grok: "", gemini: "" });
+  const [retries, setRetries] = useState(String(initial.geminiRetries ?? DEFAULT_GEMINI_RETRIES));
   const [error, setError] = useState(warning);
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState<FieldId | "save" | "">("");
 
-  async function save(patch: Partial<Record<FieldId, string>>, busy: FieldId | "save") {
+  async function save(patch: KeyPatch, busy: FieldId | "save") {
     setError("");
     setNotice("");
     setPending(busy);
@@ -43,8 +50,15 @@ export function SettingsForm({
       }
       setStatus(body);
       setDraft({ grok: "", gemini: "" });
-      const stored = Object.values(patch).some((value) => value.trim());
-      setNotice(stored ? "已儲存。之後撰寫會用這把金鑰。" : "已清除。沒有金鑰時不會呼叫這個模型。");
+      setRetries(String(body.geminiRetries));
+      const storedKey = Boolean(patch.grok?.trim() || patch.gemini?.trim());
+      if (busy !== "save") {
+        setNotice("已清除。沒有金鑰時不會呼叫這個模型。");
+      } else if (storedKey) {
+        setNotice("已儲存。之後撰寫會用這把金鑰。");
+      } else {
+        setNotice("已儲存 Gemini 自動重試設定。");
+      }
     } catch {
       setError("連不上設定服務。");
     } finally {
@@ -54,14 +68,24 @@ export function SettingsForm({
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
-    const patch: Partial<Record<FieldId, string>> = {};
+    const patch: KeyPatch = {};
     for (const field of FIELDS) {
       const value = draft[field.id].trim();
       if (value) patch[field.id] = value;
     }
+    const rawRetries = retries.trim();
+    const nextRetries = /^\d+$/.test(rawRetries) ? Number(rawRetries) : NaN;
+    if (!Number.isInteger(nextRetries) || nextRetries < 0 || nextRetries > MAX_GEMINI_RETRIES) {
+      setNotice("");
+      setError(`Gemini 重試次數須為 0 到 ${MAX_GEMINI_RETRIES} 的整數。`);
+      return;
+    }
+    if (nextRetries !== status.geminiRetries) {
+      patch.geminiRetries = nextRetries;
+    }
     if (Object.keys(patch).length === 0) {
       setNotice("");
-      setError("請貼上要儲存的金鑰。");
+      setError("請貼上要儲存的金鑰，或修改重試次數。");
       return;
     }
     void save(patch, "save");
@@ -70,7 +94,7 @@ export function SettingsForm({
   return (
     <section className="grid gap-4">
       <div>
-        <h2 className="font-serif text-2xl">金鑰</h2>
+        <h2 className="font-serif text-2xl">金鑰與模型設定</h2>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           金鑰只存在 Supabase，這一頁只顯示末四碼。沒有儲存金鑰時，不會呼叫模型。
         </p>
@@ -111,10 +135,30 @@ export function SettingsForm({
               </div>
             );
           })}
+          <div className="grid gap-1.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <Label htmlFor="gemini-retries">Gemini 自動重試次數</Label>
+              <span className="text-xs text-muted-foreground">
+                生成失敗時自動重試（0–{MAX_GEMINI_RETRIES}，預設 {DEFAULT_GEMINI_RETRIES} 次）
+              </span>
+            </div>
+            <Input
+              id="gemini-retries"
+              type="number"
+              name="geminiRetries"
+              min={0}
+              max={MAX_GEMINI_RETRIES}
+              step={1}
+              inputMode="numeric"
+              value={retries}
+              onChange={(event) => setRetries(event.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">0 代表不自動重試。</p>
+          </div>
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
           {notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null}
           <Button type="submit" disabled={pending !== ""}>
-            {pending === "save" ? "儲存中" : "儲存金鑰"}
+            {pending === "save" ? "儲存中" : "儲存設定"}
           </Button>
       </form>
     </section>
@@ -130,6 +174,7 @@ function sourceLabel(source: KeySource, mask: string): string {
 function isView(value: unknown): value is SettingsView {
   if (!value || typeof value !== "object") return false;
   const record = value as Record<string, unknown>;
+  if (typeof record.geminiRetries !== "number" || !Number.isInteger(record.geminiRetries)) return false;
   return ["grok", "gemini"].every((field) => {
     const status = record[field];
     if (!status || typeof status !== "object") return false;

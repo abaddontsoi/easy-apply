@@ -5,12 +5,20 @@ export type ResolvedSecret = {
   source: KeySource;
 };
 
+export const DEFAULT_GEMINI_RETRIES = 3;
+export const MAX_GEMINI_RETRIES = 10;
+
 export type ModelKeys = {
   grok: string;
   gemini: string;
+  geminiRetries?: number;
 };
 
-export type StoredKeys = ModelKeys;
+export type StoredKeys = {
+  grok: string;
+  gemini: string;
+  geminiRetries: number;
+};
 
 export type KeyFieldStatus = {
   source: KeySource;
@@ -20,13 +28,24 @@ export type KeyFieldStatus = {
 export type SettingsView = {
   grok: KeyFieldStatus;
   gemini: KeyFieldStatus;
+  geminiRetries: number;
 };
 
 export type KeyPatch = Partial<StoredKeys>;
 
 const SECRET_PATTERN = /^[\x21-\x7E]{8,200}$/;
 
-export const EMPTY_KEYS: StoredKeys = { grok: "", gemini: "" };
+export const EMPTY_KEYS: StoredKeys = {
+  grok: "",
+  gemini: "",
+  geminiRetries: DEFAULT_GEMINI_RETRIES,
+};
+
+export function normalizeGeminiRetries(value: unknown): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MAX_GEMINI_RETRIES
+    ? value
+    : DEFAULT_GEMINI_RETRIES;
+}
 
 export function maskSecret(value: string): string {
   const trimmed = value.trim();
@@ -58,7 +77,19 @@ export function parseKeyPatch(value: unknown): { ok: true; patch: KeyPatch } | {
     }
     patch[field] = trimmed;
   }
-  if (Object.keys(patch).length === 0) return { ok: false, error: "沒有要儲存的金鑰。" };
+  if (Object.prototype.hasOwnProperty.call(record, "geminiRetries")) {
+    const retries = record.geminiRetries;
+    if (
+      typeof retries !== "number" ||
+      !Number.isInteger(retries) ||
+      retries < 0 ||
+      retries > MAX_GEMINI_RETRIES
+    ) {
+      return { ok: false, error: `Gemini 重試次數須為 0 到 ${MAX_GEMINI_RETRIES} 的整數。` };
+    }
+    patch.geminiRetries = retries;
+  }
+  if (Object.keys(patch).length === 0) return { ok: false, error: "沒有要儲存的設定。" };
   return { ok: true, patch };
 }
 
@@ -77,10 +108,11 @@ export function resolveModelKey(provider: "grok" | "gemini", keys: ModelKeys = E
   return resolveOwnedSecret(userValue, undefined);
 }
 
-export function describeKeys(keys: StoredKeys): SettingsView {
+export function describeKeys(keys: ModelKeys): SettingsView {
   return {
     grok: describeField(keys.grok),
     gemini: describeField(keys.gemini),
+    geminiRetries: normalizeGeminiRetries(keys.geminiRetries),
   };
 }
 

@@ -206,19 +206,33 @@ describe("model helpers", { concurrency: 1 }, () => {
     assert.match(retry.contents?.[0]?.parts?.[0]?.text ?? "", /previous reply was unusable/);
   });
 
-  it("retries a bad JSON payload once and then reports bad_response", async () => {
+  it("retries a bad Gemini JSON payload 3 times by default and respects custom geminiRetries", async () => {
     rememberKeys();
     process.env.GEMINI_API_KEY = FAKE_KEY;
-    const calls = stubFetch(geminiText("not json"));
+    const defaultCalls = stubFetch(geminiText("not json"));
     await assert.rejects(writeWithModel(input({ provider: "gemini", format: "email" })), (error: unknown) => {
       assert.ok(error instanceof ModelError);
       assert.equal(error.code, "bad_response");
       return true;
     });
-    assert.equal(calls.length, 2);
+    assert.equal(defaultCalls.length, 4);
+
+    const customCalls = stubFetch(geminiText("not json"));
+    await assert.rejects(
+      writeWithModel(input({ provider: "gemini", format: "email" }), { ...STORED, geminiRetries: 1 }),
+      (error: unknown) => error instanceof ModelError && error.code === "bad_response",
+    );
+    assert.equal(customCalls.length, 2);
+
+    const disabledCalls = stubFetch(geminiText("not json"));
+    await assert.rejects(
+      writeWithModel(input({ provider: "gemini", format: "email" }), { ...STORED, geminiRetries: 0 }),
+      (error: unknown) => error instanceof ModelError && error.code === "bad_response",
+    );
+    assert.equal(disabledCalls.length, 1);
   });
 
-  it("does not retry an unauthorized response or a timeout", async () => {
+  it("does not retry an unauthorized Gemini response and retries transient Gemini failures", async () => {
     rememberKeys();
     process.env.GEMINI_API_KEY = FAKE_KEY;
     let calls = 0;
@@ -243,7 +257,30 @@ describe("model helpers", { concurrency: 1 }, () => {
       assert.equal(error.code, "unavailable");
       return true;
     });
-    assert.equal(calls, 1);
+    assert.equal(calls, 4);
+
+    let step = 0;
+    globalThis.fetch = (async () => {
+      step += 1;
+      if (step === 1) return new Response("overloaded", { status: 503 });
+      if (step === 2) return new Response("busy", { status: 429 });
+      if (step === 3) throw new Error("network");
+      return Response.json(
+        geminiText(
+          JSON.stringify({
+            subject: "主旨",
+            letter: "",
+            email: "重試後成功的電郵。",
+            usedFacts: [],
+            omissions: [],
+          }),
+        ),
+      );
+    }) as typeof fetch;
+    const recovered = await writeWithModel(input({ provider: "gemini", format: "email" }));
+    assert.equal(recovered.mode, "model");
+    assert.equal(recovered.email, "重試後成功的電郵。");
+    assert.equal(step, 4);
   });
 
   it("sends the current draft and the instruction when revising", async () => {

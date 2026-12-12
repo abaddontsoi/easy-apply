@@ -13,17 +13,33 @@ describe("user keys", () => {
     assert.ok(!(saved instanceof Response));
     if (saved instanceof Response) return;
     assert.equal(saved.grok, "grok-user-key-1234");
+    assert.equal(saved.geminiRetries, 3);
+
+    const updatedRetries = await saveUserKeys(first, { geminiRetries: 5 });
+    assert.ok(!(updatedRetries instanceof Response));
+    if (updatedRetries instanceof Response) return;
+    assert.equal(updatedRetries.grok, "grok-user-key-1234");
+    assert.equal(updatedRetries.geminiRetries, 5);
 
     const second = session("user-b", secrets);
     const other = await loadUserKeys(second);
     assert.equal(other.ok, true);
     if (!other.ok) return;
     assert.equal(other.keys.grok, "");
+    assert.equal(other.keys.geminiRetries, 3);
+
+    const retriesWithoutKey = await saveUserKeys(second, { geminiRetries: 0 });
+    assert.ok(!(retriesWithoutKey instanceof Response));
+    const reloadedSecond = await loadUserKeys(second);
+    assert.equal(reloadedSecond.ok, true);
+    if (!reloadedSecond.ok) return;
+    assert.equal(reloadedSecond.keys.geminiRetries, 0);
 
     const cleared = await saveUserKeys(first, { grok: "" });
     assert.ok(!(cleared instanceof Response));
     if (cleared instanceof Response) return;
     assert.equal(cleared.grok, "");
+    assert.equal(cleared.geminiRetries, 5);
 
     const missing = session("user-a", secrets, "42P01");
     const failed = await saveUserKeys(missing, { gemini: "gemini-user-key" });
